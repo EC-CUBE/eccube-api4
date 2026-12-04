@@ -24,7 +24,9 @@ use League\Bundle\OAuth2ServerBundle\ValueObject\Grant;
 use League\Bundle\OAuth2ServerBundle\ValueObject\Scope;
 use Plugin\Api44\Controller\Admin\OAuthController;
 use Plugin\Api44\Entity\DcrClient;
+use Plugin\Api44\Entity\McpToken;
 use Plugin\Api44\Service\DcrClientCleaner;
+use Plugin\Api44\Service\McpTokenService;
 
 /**
  * 管理画面で DCR クライアントの接続の状態を確かめ、 止め、 整理できることを担保する (#202)。
@@ -70,6 +72,7 @@ class DcrConnectionControllerTest extends AbstractAdminWebTestCase
         $this->assertStringContainsString($member->getName(), $connectedRow->text(), '許可した管理者');
         $this->assertStringContainsString('2026-12-01 09:00', $connectedRow->text(), '許可した日時');
         $this->assertStringContainsString('2026-12-01 09:30', $connectedRow->text(), '最終利用日時');
+        $this->assertStringContainsString('mcp:product:read', $connectedRow->text(), 'トークンのスコープ');
         $this->assertCount(1, $connectedRow->filter('.action-revoke'), '接続可能ならトークンを失効できる');
 
         $idleRow = $crawler->filter('#dcr-connections #dcr-client-dcrweb-idle');
@@ -79,6 +82,42 @@ class DcrConnectionControllerTest extends AbstractAdminWebTestCase
         // DCR クライアントは一般の API クライアント一覧に重ねて出さない
         $this->assertCount(0, $crawler->filter('#client-dcrweb-connected'));
         $this->assertCount(1, $crawler->filter('#client-dcrweb-manual'));
+    }
+
+    public function testIndexShowsManualMcpTokensWithSameColumns(): void
+    {
+        // 手動発行のトークンも OAuth の接続と同じ列 (スコープ・状態・期限・管理者・最終利用) で表示する
+        $member = $this->createMember();
+        $mcpTokenService = static::getContainer()->get(McpTokenService::class);
+        $mcpTokenService->issue($member, 'mcpweb-active', ['mcp:order:read'], 30);
+        $mcpTokenService->issue($member, 'mcpweb-expired', ['mcp:product:read'], 30);
+        $this->entityManager->createQuery(
+            'UPDATE '.McpToken::class.' t SET t.expireDate = :expired, t.lastUsedDate = :used WHERE t.label = :label'
+        )
+            ->setParameter('expired', new \DateTime('-1 day'))
+            ->setParameter('used', new \DateTime('2026-12-01 10:15'))
+            ->setParameter('label', 'mcpweb-expired')
+            ->execute();
+        $this->entityManager->clear();
+
+        $crawler = $this->client->request('GET', $this->generateUrl('admin_api_oauth'));
+        $this->assertTrue($this->client->getResponse()->isSuccessful());
+
+        $this->assertSame(
+            $crawler->filter('#dcr-connections thead th')->each(static fn ($th): string => trim($th->text())),
+            $crawler->filter('#mcp-tokens thead th')->each(static fn ($th): string => trim($th->text())),
+            '2 つの表の列が同じ'
+        );
+
+        $active = $crawler->filter('#mcp-tokens tbody tr')->reduce(static fn ($tr): bool => str_contains($tr->text(), 'mcpweb-active'));
+        $this->assertCount(1, $active);
+        $this->assertStringContainsString('mcp:order:read', $active->text());
+        $this->assertStringContainsString('接続可能', $active->text());
+        $this->assertStringContainsString($member->getName(), $active->text(), '発行した管理者を名前で出す');
+
+        $expired = $crawler->filter('#mcp-tokens tbody tr')->reduce(static fn ($tr): bool => str_contains($tr->text(), 'mcpweb-expired'));
+        $this->assertStringContainsString('期限切れ', $expired->text());
+        $this->assertStringContainsString('2026-12-01 10:15', $expired->text(), '最終利用日時');
     }
 
     public function testRevokeTokensKeepsClient(): void

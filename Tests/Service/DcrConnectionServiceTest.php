@@ -89,6 +89,23 @@ class DcrConnectionServiceTest extends EccubeTestCase
 
         $this->assertFalse($connection->isConnectable());
         $this->assertNull($connection->getConnectableUntil());
+        $this->assertSame([], $connection->scopes, '接続できないトークンのスコープは出さない');
+    }
+
+    public function testScopesComeFromUsableTokens(): void
+    {
+        // AI クライアントは client に登録されたスコープの一部だけを要求できるため、 表示はトークンのスコープから求める
+        $id = $this->registerDcrClient('dcrconn-scope');
+        $this->issueAccessToken($id, 'at-s1', new \DateTimeImmutable('+1 hour'), false, ['mcp:product:read', 'mcp:order:read']);
+        // 期限切れでも、 使えるリフレッシュトークンから参照されていれば取り直したトークンが同じスコープを持つ
+        $expired = $this->issueAccessToken($id, 'at-s2', new \DateTimeImmutable('-1 hour'), false, ['mcp:customer:read']);
+        $this->issueRefreshToken($expired, 'rt-s2', new \DateTimeImmutable('+10 days'), false);
+        // 失効したトークンのスコープは含めない
+        $this->issueAccessToken($id, 'at-s3', new \DateTimeImmutable('+1 hour'), true, ['mcp:plugin:read']);
+
+        $connection = $this->findConnection($id);
+
+        $this->assertSame(['mcp:customer:read', 'mcp:order:read', 'mcp:product:read'], $connection->scopes);
     }
 
     public function testAuthorizedMemberIsResolved(): void
@@ -231,9 +248,12 @@ class DcrConnectionServiceTest extends EccubeTestCase
         return $identifier;
     }
 
-    private function issueAccessToken(string $clientIdentifier, string $identifier, \DateTimeImmutable $expiry, bool $revoked): AccessToken
+    /**
+     * @param list<string> $scopes
+     */
+    private function issueAccessToken(string $clientIdentifier, string $identifier, \DateTimeImmutable $expiry, bool $revoked, array $scopes = ['mcp:product:read']): AccessToken
     {
-        $token = new AccessToken($identifier, $expiry, $this->clientManager->find($clientIdentifier), 'admin', [new Scope('mcp:product:read')]);
+        $token = new AccessToken($identifier, $expiry, $this->clientManager->find($clientIdentifier), 'admin', array_map(static fn (string $scope): Scope => new Scope($scope), $scopes));
         if ($revoked) {
             $token->revoke();
         }

@@ -16,12 +16,14 @@ namespace Plugin\Api44\EventListener;
 use Doctrine\ORM\EntityManagerInterface;
 use League\Bundle\OAuth2ServerBundle\Security\Authentication\Token\OAuth2Token;
 use Plugin\Api44\Repository\DcrClientRepository;
+use Plugin\Api44\Repository\McpTokenRepository;
+use Plugin\Api44\Service\McpTokenService;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\Security\Http\Event\LoginSuccessEvent;
 
 /**
- * アクセストークンで認証されたときに、 DCR クライアントの最終利用日時を記録する。
+ * アクセストークンで認証されたときに、 DCR クライアントと手動発行の MCP トークンの最終利用日時を記録する。
  *
  * league の token は利用日時を持たず、 MCP の監査ログをたどらないと最後に使われた日時が分からないため。
  * api / mcp firewall はステートレスなので、 認証の成功はリクエストごとに通知される。
@@ -35,6 +37,7 @@ final class OAuthClientUsageListener implements EventSubscriberInterface
 
     public function __construct(
         private readonly DcrClientRepository $dcrClientRepository,
+        private readonly McpTokenRepository $mcpTokenRepository,
         private readonly EntityManagerInterface $entityManager,
         private readonly LoggerInterface $logger,
     ) {
@@ -62,8 +65,11 @@ final class OAuthClientUsageListener implements EventSubscriberInterface
             // 追跡レコードの無い client (DCR 以外) では UPDATE が 0 件になるだけ。
             // 外側のトランザクションの中で呼ばれても、 失敗が PostgreSQL のトランザクション中断として後続のクエリへ
             // 波及しないよう、 セーブポイント (ネストしたトランザクション) で包む
+            // 手動発行の MCP トークンは 1 つの内部 client を共有するため、 トークン単位で記録する
             $this->entityManager->getConnection()->transactional(
-                fn (): int => $this->dcrClientRepository->touchLastUsed($clientId, new \DateTime(), self::TOUCH_INTERVAL_SECONDS)
+                fn (): int => McpTokenService::CLIENT_IDENTIFIER === $clientId
+                    ? $this->mcpTokenRepository->touchLastUsed($token->getCredentials(), new \DateTime(), self::TOUCH_INTERVAL_SECONDS)
+                    : $this->dcrClientRepository->touchLastUsed($clientId, new \DateTime(), self::TOUCH_INTERVAL_SECONDS)
             );
         } catch (\Throwable $e) {
             // 表示用の記録のため、 失敗してもリクエストは止めない

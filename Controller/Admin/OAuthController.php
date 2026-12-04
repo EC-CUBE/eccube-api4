@@ -14,6 +14,7 @@
 namespace Plugin\Api44\Controller\Admin;
 
 use Eccube\Controller\AbstractController;
+use Eccube\Repository\MemberRepository;
 use League\Bundle\OAuth2ServerBundle\Manager\AccessTokenManagerInterface;
 use League\Bundle\OAuth2ServerBundle\Manager\ClientManagerInterface;
 use League\Bundle\OAuth2ServerBundle\Manager\RefreshTokenManagerInterface;
@@ -24,6 +25,7 @@ use League\Bundle\OAuth2ServerBundle\OAuth2Grants;
 use League\Bundle\OAuth2ServerBundle\ValueObject\Grant;
 use League\Bundle\OAuth2ServerBundle\ValueObject\RedirectUri;
 use League\Bundle\OAuth2ServerBundle\ValueObject\Scope;
+use Plugin\Api44\Entity\McpToken;
 use Plugin\Api44\Form\Type\Admin\AgentCommerceClientType;
 use Plugin\Api44\Form\Type\Admin\ClientType;
 use Plugin\Api44\Repository\DcrClientRepository;
@@ -73,6 +75,7 @@ class OAuthController extends AbstractController
         private readonly DcrClientRepository $dcrClientRepository,
         private readonly DcrConnectionService $dcrConnectionService,
         private readonly DcrClientCleaner $dcrClientCleaner,
+        private readonly MemberRepository $memberRepository,
     ) {
         $this->clientManager = $clientManager;
         $this->accessTokenManager = $accessTokenManager;
@@ -91,11 +94,23 @@ class OAuthController extends AbstractController
         // MCP トークン用の内部クライアント (mcp_pat) は API クライアント一覧に出さない。
         // DCR で登録されたクライアントは接続の状態と合わせて別の一覧に出す (#202)
         $clients = $this->dcrClientRepository->findClientsWithoutRecord([McpTokenService::CLIENT_IDENTIFIER]);
-        $dcrConnections = $this->dcrConnectionService->findForDisplay(new \DateTimeImmutable(), self::DCR_IDLE_LIMIT);
+        $now = new \DateTimeImmutable();
+        $dcrConnections = $this->dcrConnectionService->findForDisplay($now, self::DCR_IDLE_LIMIT);
+        $mcpTokens = $this->mcpTokenRepository->findAllOrderByCreateDate();
+        // 発行した管理者を名前で出す。 削除された管理者は一覧に無く、 テンプレートで「削除された管理者」と出す
+        $mcpTokenMembers = [];
+        if ([] !== $mcpTokens) {
+            $memberIds = array_unique(array_map(static fn (McpToken $token): int => $token->getMemberId(), $mcpTokens));
+            foreach ($this->memberRepository->findBy(['id' => $memberIds]) as $member) {
+                $mcpTokenMembers[$member->getId()] = $member;
+            }
+        }
 
         return $this->render('@Api44/admin/OAuth/index.twig', [
             'clients' => $clients,
-            'mcpTokens' => $this->mcpTokenRepository->findAllOrderByCreateDate(),
+            'mcpTokens' => $mcpTokens,
+            'mcpTokenMembers' => $mcpTokenMembers,
+            'now' => $now,
             'dcrConnections' => $dcrConnections->connections,
             'dcrHiddenCount' => $dcrConnections->hiddenCount,
             'dcrIdleLimit' => self::DCR_IDLE_LIMIT,

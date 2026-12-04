@@ -57,7 +57,6 @@ api:
       mcp_token.expire: 有効期限
       mcp_token.expire_tooltip: 期限を過ぎたトークンは利用できなくなります（最長180日）
       mcp_token.issue: 発行する
-      mcp_token.issued_by: 発行者
       mcp_token.issued_title: MCP トークンを発行しました
       mcp_token.issued_warning: このトークンは今この画面でのみ表示されます。 コピーして安全に保管してください（再表示はできません）。
       mcp_token.revoke: 失効する
@@ -81,25 +80,30 @@ api:
       agent_commerce.issued_warning: 'クライアントシークレットは今この画面でのみ表示されます。 コピーして安全に保管してください（再表示はできません）。'
       mcp.heading: MCP
       mcp.description: 'AI クライアントが MCP サーバからデータを読み取るための接続です。 接続の方法は 2 通りあります。'
-      dcr.management: AI クライアントの接続（OAuth・自動登録）
+      mcp.col.name: 名前
+      mcp.col.scope: スコープ
+      mcp.col.status: 状態
+      mcp.col.expiry: 有効期限
+      mcp.col.expiry_tooltip: '手動発行はトークンの有効期限です。 OAuth はアクセストークンとリフレッシュトークンのうち遅いほうの有効期限で、 この日時までは AI クライアントが自動でトークンを更新して接続できます。'
+      mcp.col.member: 発行・許可した管理者
+      mcp.col.last_used: 最終利用
+      mcp.col.last_used_tooltip: 'トークンで最後に認証された日時です（最大 1 分遅れます）。'
+      mcp.status.connectable: 接続可能
+      mcp.member_deleted: （削除された管理者）
+      mcp_token.status.expired: 期限切れ
+      mcp_token.issued_at: 発行
+      mcp_token.empty: 発行したトークンはありません。
+      dcr.authorized_at: 許可
+      dcr.management: OAuth（自動登録）
       dcr.description: 'AI クライアント（claude.ai のカスタムコネクタなど）に MCP サーバの URL を登録すると、 クライアントが自動で登録され、 管理者が同意画面で許可すると接続できます。 接続できる期限内は、 管理者の操作なしに許可した範囲のデータを読み取れます。'
-      mcp_token.management_manual: MCP トークン（手動発行）
+      mcp_token.management_manual: 手動発行
       mcp_token.description: '管理画面で発行したトークンを、 AI クライアントの設定に貼り付けて使います。 期限は発行時に決め、 延長されません。'
       dcr.list_limited: '許可されていないクライアントは新しく登録された %limit% 件まで表示しています。 このほかに %count% 件あります（許可済み・接続可能なものはすべて表示しています）。'
       dcr.empty: 自動で登録されたクライアントはありません。
-      dcr.name: クライアント名
       dcr.registered_at: 登録
-      dcr.status: 状態
-      dcr.status.connectable: 接続可能
       dcr.status.disconnected: 未接続
       dcr.status.disconnected_tooltip: 有効なトークンがありません。 再び接続するには管理者の許可が必要です。
-      dcr.connectable_until: 接続できる期限
-      dcr.connectable_until_tooltip: 'アクセストークンとリフレッシュトークンのうち、 遅いほうの有効期限です。 この日時までは AI クライアントが自動でトークンを更新して接続できます。'
       dcr.access_token_expiry: アクセストークン
-      dcr.authorized_by: 許可した管理者
-      dcr.authorized_member_deleted: （削除された管理者）
-      dcr.last_used: 最終利用
-      dcr.last_used_tooltip: 'アクセストークンで最後に認証された日時です（最大 1 分遅れます）。'
       dcr.revoke_tokens: トークンを失効する
       dcr.revoke_tokens__confirm_title: トークンを失効します
       dcr.revoke_tokens__confirm_message: 'このクライアントのアクセストークンとリフレッシュトークンを失効します。 AI クライアントは即座に接続できなくなり、 再び接続するには管理者の許可が必要になります。 クライアントは削除されません。'

@@ -26,9 +26,11 @@ use League\OAuth2\Server\Repositories\AccessTokenRepositoryInterface;
 use League\OAuth2\Server\Repositories\ClientRepositoryInterface;
 use Plugin\Api44\Entity\DcrClient;
 use Plugin\Api44\Repository\DcrClientRepository;
+use Plugin\Api44\Repository\McpTokenRepository;
+use Plugin\Api44\Service\McpTokenService;
 
 /**
- * アクセストークンで認証されたときに DCR クライアントの最終利用日時を記録することを担保する (#202)。
+ * アクセストークンで認証されたときに DCR クライアントと手動発行の MCP トークンの最終利用日時を記録することを担保する (#202)。
  */
 class OAuthClientUsageTest extends AbstractWebTestCase
 {
@@ -50,27 +52,31 @@ class OAuthClientUsageTest extends AbstractWebTestCase
     public function testLastUsedDateIsRecordedOnMcpRequest(): void
     {
         // Issue の主対象である MCP サーバ (mcp firewall) 経由でも記録する
-        $baseInfo = $this->entityManager->getRepository(BaseInfo::class)->get();
-        $baseInfo->setMcpEnabled(true);
-        $this->entityManager->flush();
+        $this->enableMcp();
 
         $identifier = $this->createDcrClient('mcp:product:read');
 
-        $this->client->request('POST', '/'.static::getContainer()->getParameter('eccube_admin_route').'/mcp', [], [], [
-            'HTTP_AUTHORIZATION' => 'Bearer '.$this->newAccessToken($identifier, 'mcp:product:read'),
-            'CONTENT_TYPE' => 'application/json',
-            'HTTP_ACCEPT' => 'application/json, text/event-stream',
-        ], (string) json_encode([
-            'jsonrpc' => '2.0',
-            'id' => 1,
-            'method' => 'initialize',
-            'params' => ['protocolVersion' => '2025-06-18', 'capabilities' => new \stdClass(), 'clientInfo' => ['name' => 'test', 'version' => '1.0']],
-        ]));
-        $this->assertNotSame(401, $this->client->getResponse()->getStatusCode(), 'Bearer 認証が通る');
+        $this->requestMcpInitialize($this->newAccessToken($identifier, 'mcp:product:read'));
 
         $this->entityManager->clear();
         $record = static::getContainer()->get(DcrClientRepository::class)->findOneBy(['clientIdentifier' => $identifier]);
         $this->assertNotNull($record->getLastUsedDate());
+    }
+
+    public function testLastUsedDateIsRecordedForManuallyIssuedMcpToken(): void
+    {
+        // 手動発行のトークンは内部 client を共有するため、 client ではなくトークン単位で記録する
+        $this->enableMcp();
+        $mcpTokenService = static::getContainer()->get(McpTokenService::class);
+        $used = $mcpTokenService->issue($this->createMember(), 'used', ['mcp:product:read'], 30);
+        $mcpTokenService->issue($this->createMember(), 'unused', ['mcp:product:read'], 30);
+
+        $this->requestMcpInitialize($used);
+
+        $this->entityManager->clear();
+        $repository = static::getContainer()->get(McpTokenRepository::class);
+        $this->assertNotNull($repository->findOneBy(['label' => 'used'])->getLastUsedDate());
+        $this->assertNull($repository->findOneBy(['label' => 'unused'])->getLastUsedDate(), '同じ client の別のトークンには記録しない');
     }
 
     public function testRequestSucceedsEvenIfRecordingFails(): void
@@ -111,6 +117,28 @@ class OAuthClientUsageTest extends AbstractWebTestCase
         $this->entityManager->clear();
         $record = static::getContainer()->get(DcrClientRepository::class)->findOneBy(['clientIdentifier' => $identifier]);
         $this->assertNull($record->getLastUsedDate());
+    }
+
+    private function enableMcp(): void
+    {
+        $baseInfo = $this->entityManager->getRepository(BaseInfo::class)->get();
+        $baseInfo->setMcpEnabled(true);
+        $this->entityManager->flush();
+    }
+
+    private function requestMcpInitialize(string $bearer): void
+    {
+        $this->client->request('POST', '/'.static::getContainer()->getParameter('eccube_admin_route').'/mcp', [], [], [
+            'HTTP_AUTHORIZATION' => 'Bearer '.$bearer,
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_ACCEPT' => 'application/json, text/event-stream',
+        ], (string) json_encode([
+            'jsonrpc' => '2.0',
+            'id' => 1,
+            'method' => 'initialize',
+            'params' => ['protocolVersion' => '2025-06-18', 'capabilities' => new \stdClass(), 'clientInfo' => ['name' => 'test', 'version' => '1.0']],
+        ]));
+        $this->assertNotSame(401, $this->client->getResponse()->getStatusCode(), 'Bearer 認証が通る');
     }
 
     private function createDcrClient(string $scope): string

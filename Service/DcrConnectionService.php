@@ -73,6 +73,7 @@ class DcrConnectionService
         $identifiers = array_map(static fn (DcrClient $r): string => $r->getClientIdentifier(), $records);
         $clients = $this->findClients($identifiers);
         [$accessExpiries, $refreshExpiries] = $this->findLiveTokenExpiries($identifiers, $now);
+        $scopes = $this->findLiveTokenScopes($identifiers, $now);
         $members = $this->findMembers($records);
 
         $connections = [];
@@ -88,6 +89,7 @@ class DcrConnectionService
                 $accessExpiries[$identifier] ?? null,
                 $refreshExpiries[$identifier] ?? null,
                 null === $memberId ? null : ($members[$memberId] ?? null),
+                $scopes[$identifier] ?? [],
             );
         }
 
@@ -174,6 +176,54 @@ class DcrConnectionService
             ->getArrayResult();
 
         return [$this->toExpiryMap($access), $this->toExpiryMap($refresh)];
+    }
+
+    /**
+     * client ごとに、 接続に使えるトークンに付いたスコープを求める。
+     *
+     * DCR の client には MCP の read スコープがすべて登録されるが、 AI クライアントは認可のときにその一部だけを要求できる。
+     * 実際に読み取れる範囲はトークンのスコープで決まるため、 client ではなくトークンから求める。
+     * リフレッシュトークンで取り直したアクセストークンは元のスコープを引き継ぐため、 期限切れのアクセストークンでも
+     * 使えるリフレッシュトークンから参照されていれば対象にする。
+     *
+     * @param list<string> $identifiers
+     *
+     * @return array<string, list<string>>
+     */
+    private function findLiveTokenScopes(array $identifiers, \DateTimeInterface $now): array
+    {
+        $nowParam = \DateTimeImmutable::createFromInterface($now);
+
+        $rows = array_merge(
+            $this->entityManager->createQuery(
+                'SELECT IDENTITY(a.client) AS client, a.scopes AS scopes FROM '.AccessToken::class.' a'
+                .' WHERE IDENTITY(a.client) IN (:ids) AND a.revoked = false AND a.expiry > :now'
+            )
+                ->setParameter('ids', $identifiers)
+                ->setParameter('now', $nowParam, Types::DATETIME_IMMUTABLE)
+                ->getArrayResult(),
+            $this->entityManager->createQuery(
+                'SELECT IDENTITY(a.client) AS client, a.scopes AS scopes FROM '.RefreshToken::class.' r JOIN r.accessToken a'
+                .' WHERE IDENTITY(a.client) IN (:ids) AND r.revoked = false AND r.expiry > :now'
+            )
+                ->setParameter('ids', $identifiers)
+                ->setParameter('now', $nowParam, Types::DATETIME_IMMUTABLE)
+                ->getArrayResult(),
+        );
+
+        $map = [];
+        foreach ($rows as $row) {
+            foreach ($row['scopes'] as $scope) {
+                $map[(string) $row['client']][(string) $scope] = true;
+            }
+        }
+
+        return array_map(static function (array $set): array {
+            $scopes = array_keys($set);
+            sort($scopes);
+
+            return $scopes;
+        }, $map);
     }
 
     /**

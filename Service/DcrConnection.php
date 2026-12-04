@@ -31,6 +31,12 @@ final class DcrConnection
         public readonly ?\DateTimeImmutable $refreshTokenExpiry,
         /** 同意画面で許可した管理者。 未許可、 または管理者が削除済みなら null */
         public readonly ?Member $authorizedMember,
+        /**
+         * 接続に使えるトークンに付いたスコープ。 接続できなければ空
+         *
+         * @var list<string>
+         */
+        public readonly array $scopes = [],
     ) {
     }
 
