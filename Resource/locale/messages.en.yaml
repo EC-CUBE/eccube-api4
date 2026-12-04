@@ -79,27 +79,26 @@ api:
       agent_commerce.issued_title: Agentic commerce client registered
       agent_commerce.issued_warning: 'The client secret is shown only once on this screen. Copy and store it securely (it cannot be shown again).'
       mcp.heading: MCP
-      mcp.description: 'Connections that let AI clients read data through the MCP server. There are two ways to connect.'
+      mcp.col.source: Issued via
+      mcp.source.manual: Manual
+      mcp.source.manual_tooltip: Issued on this screen. The expiration is not extended.
+      mcp.source.oauth: OAuth
+      mcp.source.oauth_tooltip: Registered by the AI client and allowed by an administrator.
+      mcp.empty: There are no MCP connections.
       mcp.col.name: Name
       mcp.col.scope: Scope
       mcp.col.status: Status
       mcp.col.expiry: Expiration
-      mcp.col.expiry_tooltip: 'For manually issued tokens, the token expiration. For OAuth, the later expiration of the access token and the refresh token; until then, the AI client can refresh its tokens and connect automatically.'
+      mcp.col.expiry_tooltip: For OAuth, includes the refresh token.
       mcp.col.member: Issued / allowed by
       mcp.col.last_used: Last used
-      mcp.col.last_used_tooltip: 'The last time the token was authenticated (may be up to 1 minute behind).'
+      mcp.col.last_used_tooltip: May be up to 1 minute behind.
       mcp.status.connectable: Connectable
       mcp.member_deleted: (deleted administrator)
       mcp_token.status.expired: Expired
       mcp_token.issued_at: Issued
-      mcp_token.empty: No tokens have been issued.
       dcr.authorized_at: Allowed
-      dcr.management: OAuth (registered automatically)
-      dcr.description: 'When you add the MCP server URL to an AI client (such as a claude.ai custom connector), the client is registered automatically and can connect after an administrator allows it on the consent screen. Until the connectable limit, it can read the permitted data without any action by an administrator.'
-      mcp_token.management_manual: Issued manually
-      mcp_token.description: 'Tokens issued on this screen and pasted into the settings of an AI client. The expiration is set when issued and is not extended.'
       dcr.list_limited: 'Showing up to %limit% of the most recently registered clients that have not been allowed. %count% more are not shown (all allowed or connectable clients are shown).'
-      dcr.empty: No clients have been registered automatically.
       dcr.registered_at: Registered
       dcr.status.disconnected: Not connected
       dcr.status.disconnected_tooltip: There are no valid tokens. An administrator must allow access again to reconnect.

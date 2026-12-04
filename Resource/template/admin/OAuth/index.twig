@@ -196,31 +196,72 @@ file that was distributed with this source code.
                     </div>
                 </div>
 
-                {# MCP: AI クライアントからの接続をまとめる (#202)。 手動発行のトークンと、 OAuth で自動登録された接続を同じ列で並べる #}
-                <div class="mt-5 mb-3 pb-2 border-bottom" id="mcp-section">
+                {# MCP: AI クライアントからの接続 (#202)。 手動発行のトークンと OAuth で自動登録された接続を 1 つの表に並べる #}
+                <div class="d-flex justify-content-between align-items-end mt-5 mb-2 pb-2 border-bottom" id="mcp-section">
                     <span class="fw-bold fs-5">{{ 'api.admin.oauth.mcp.heading'|trans }}</span>
-                    <p class="text-muted small mb-0">{{ 'api.admin.oauth.mcp.description'|trans }}</p>
-                </div>
-                
-                {# 手動発行の MCP トークン #}
-                <div class="d-flex justify-content-between align-items-end mb-2">
-                    <div>
-                        <span class="fw-bold">{{ 'api.admin.oauth.mcp_token.management_manual'|trans }}</span>
-                        <p class="text-muted small mb-0">{{ 'api.admin.oauth.mcp_token.description'|trans }}</p>
-                    </div>
                     <div class="text-nowrap ms-3">
                         <a class="btn btn-ec-regular" href="{{ url('admin_api_mcp_token_new') }}">{{ 'api.admin.oauth.mcp_token.registration__new'|trans }}</a>
+                        <a class="btn btn-ec-regular" data-bs-toggle="modal" data-bs-target="#dcr_cleanup">{{ 'api.admin.oauth.dcr.cleanup'|trans }}</a>
+                        <div class="modal fade" id="dcr_cleanup" tabindex="-1" role="dialog" aria-hidden="true">
+                            <div class="modal-dialog" role="document">
+                                <div class="modal-content">
+                                    <div class="modal-header">
+                                        <h5 class="modal-title fw-bold">{{ 'api.admin.oauth.dcr.cleanup__confirm_title'|trans }}</h5>
+                                        <button class="btn-close" type="button" data-bs-dismiss="modal" aria-label="Close"></button>
+                                    </div>
+                                    <div class="modal-body text-start text-wrap">
+                                        <p class="text-start">{{ 'api.admin.oauth.dcr.cleanup__confirm_message'|trans({'%days%': dcrCleanupGraceDays}) }}</p>
+                                    </div>
+                                    <div class="modal-footer">
+                                        <button class="btn btn-ec-sub" type="button" data-bs-dismiss="modal">{{ 'admin.common.cancel'|trans }}</button>
+                                        <a class="btn btn-ec-delete" href="{{ url('admin_api_oauth_dcr_cleanup') }}"
+                                            {{ csrf_token_for_anchor() }} data-method="delete" data-confirm="false">
+                                            {{ 'api.admin.oauth.dcr.cleanup'|trans }}
+                                        </a>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
                     </div>
                 </div>
                 <div class="card rounded border-0 mb-4">
                     <div class="card-body p-0">
-                        <table class="table table-sm" id="mcp-tokens" style="table-layout:fixed;">
-                            {{ _self.mcp_colgroup() }}
+                        <table class="table table-sm" id="mcp-connections" style="table-layout:fixed;">
+                            <colgroup>
+                                <col style="width:19%">
+                                <col style="width:11%">
+                                <col style="width:14%">
+                                <col style="width:8%">
+                                <col style="width:14%">
+                                <col style="width:13%">
+                                <col style="width:12%">
+                                <col style="width:9%">
+                            </colgroup>
+                            <thead>
+                            <tr>
+                                <th class="border-top-0 pt-2 pb-2 text-center">{{ 'api.admin.oauth.mcp.col.name'|trans }}</th>
+                                <th class="border-top-0 pt-2 pb-2 text-center">{{ 'api.admin.oauth.mcp.col.source'|trans }}</th>
+                                <th class="border-top-0 pt-2 pb-2 text-center">{{ 'api.admin.oauth.mcp.col.scope'|trans }}</th>
+                                <th class="border-top-0 pt-2 pb-2 text-center">{{ 'api.admin.oauth.mcp.col.status'|trans }}</th>
+                                <th class="border-top-0 pt-2 pb-2 text-center">
+                                    <span data-tooltip="true" data-placement="top" title="{{ 'api.admin.oauth.mcp.col.expiry_tooltip'|trans }}">{{ 'api.admin.oauth.mcp.col.expiry'|trans }}<i class="fa fa-question-circle fa-lg ms-1"></i></span>
+                                </th>
+                                <th class="border-top-0 pt-2 pb-2 text-center">{{ 'api.admin.oauth.mcp.col.member'|trans }}</th>
+                                <th class="border-top-0 pt-2 pb-2 text-center">
+                                    <span data-tooltip="true" data-placement="top" title="{{ 'api.admin.oauth.mcp.col.last_used_tooltip'|trans }}">{{ 'api.admin.oauth.mcp.col.last_used'|trans }}<i class="fa fa-question-circle fa-lg ms-1"></i></span>
+                                </th>
+                                <th class="border-top-0 pt-2 pb-2 text-center"></th>
+                            </tr>
+                            </thead>
                             <tbody>
+                            {# 手動発行の行を先に、 OAuth の行を後に並べる #}
                             {% for mcpToken in mcpTokens %}
                                 {% set issuer = mcpTokenMembers[mcpToken.memberId] ?? null %}
                                 <tr id="mcp-token-{{ mcpToken.id }}">
                                     <td class="align-middle ps-3 text-break">{{ mcpToken.label }}</td>
+                                    <td class="align-middle text-center">
+                                        <span class="badge bg-light text-dark border" data-tooltip="true" data-placement="top" title="{{ 'api.admin.oauth.mcp.source.manual_tooltip'|trans }}">{{ 'api.admin.oauth.mcp.source.manual'|trans }}</span>
+                                    </td>
                                     <td class="align-middle text-center small text-break">
                                         {% for scope in mcpToken.scopes %}
                                             {{ scope }}<br>
@@ -242,7 +283,7 @@ file that was distributed with this source code.
                                         {{ mcpToken.lastUsedDate ? mcpToken.lastUsedDate|date('Y-m-d H:i') : '-' }}
                                     </td>
                                     <td class="align-middle pe-3">
-                                        <div class="text-end">
+                                        <div class="text-end text-nowrap">
                                             <div class="px-1 d-inline-block">
                                                 <div class="d-inline-block" data-tooltip="true" data-placement="top" title="{{ 'api.admin.oauth.mcp_token.revoke'|trans }}">
                                                     <a class="btn btn-ec-actionIcon action-delete" data-bs-toggle="modal" data-bs-target="#mcp_token_revoke_{{ mcpToken.id }}">
@@ -273,51 +314,7 @@ file that was distributed with this source code.
                                         </div>
                                     </td>
                                 </tr>
-                            {% else %}
-                                <tr>
-                                    <td colspan="7" class="text-center text-muted py-3">{{ 'api.admin.oauth.mcp_token.empty'|trans }}</td>
-                                </tr>
                             {% endfor %}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-
-                {# OAuth (動的クライアント登録) で接続した AI クライアント #}
-                <div class="d-flex justify-content-between align-items-end mb-2 mt-4">
-                    <div>
-                        <span class="fw-bold">{{ 'api.admin.oauth.dcr.management'|trans }}</span>
-                        <p class="text-muted small mb-0">{{ 'api.admin.oauth.dcr.description'|trans }}</p>
-                    </div>
-                    <div class="text-nowrap ms-3">
-                        <a class="btn btn-ec-regular" data-bs-toggle="modal" data-bs-target="#dcr_cleanup">{{ 'api.admin.oauth.dcr.cleanup'|trans }}</a>
-                        <div class="modal fade" id="dcr_cleanup" tabindex="-1" role="dialog" aria-hidden="true">
-                            <div class="modal-dialog" role="document">
-                                <div class="modal-content">
-                                    <div class="modal-header">
-                                        <h5 class="modal-title fw-bold">{{ 'api.admin.oauth.dcr.cleanup__confirm_title'|trans }}</h5>
-                                        <button class="btn-close" type="button" data-bs-dismiss="modal" aria-label="Close"></button>
-                                    </div>
-                                    <div class="modal-body text-start text-wrap">
-                                        <p class="text-start">{{ 'api.admin.oauth.dcr.cleanup__confirm_message'|trans({'%days%': dcrCleanupGraceDays}) }}</p>
-                                    </div>
-                                    <div class="modal-footer">
-                                        <button class="btn btn-ec-sub" type="button" data-bs-dismiss="modal">{{ 'admin.common.cancel'|trans }}</button>
-                                        <a class="btn btn-ec-delete" href="{{ url('admin_api_oauth_dcr_cleanup') }}"
-                                            {{ csrf_token_for_anchor() }} data-method="delete" data-confirm="false">
-                                            {{ 'api.admin.oauth.dcr.cleanup'|trans }}
-                                        </a>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-                <div class="card rounded border-0 mb-4">
-                    <div class="card-body p-0">
-                        <table class="table table-sm" id="dcr-connections" style="table-layout:fixed;">
-                            {{ _self.mcp_colgroup() }}
-                            <tbody>
                             {% for connection in dcrConnections %}
                                 {% set client = connection.client %}
                                 {% set record = connection.record %}
@@ -328,6 +325,9 @@ file that was distributed with this source code.
                                             {{ 'api.admin.oauth.dcr.registered_at'|trans }}: {{ record.createDate|date('Y-m-d H:i') }}
                                             <span class="ms-1" data-tooltip="true" data-placement="top" title="{{ client.identifier }}">ID: {{ client.identifier|slice(0, 8) }}…</span>
                                         </div>
+                                    </td>
+                                    <td class="align-middle text-center">
+                                        <span class="badge bg-light text-dark border" data-tooltip="true" data-placement="top" title="{{ 'api.admin.oauth.mcp.source.oauth_tooltip'|trans }}">{{ 'api.admin.oauth.mcp.source.oauth'|trans }}</span>
                                     </td>
                                     <td class="align-middle text-center small text-break">
                                         {% for scope in connection.scopes %}
@@ -365,7 +365,7 @@ file that was distributed with this source code.
                                         {{ record.lastUsedDate ? record.lastUsedDate|date('Y-m-d H:i') : '-' }}
                                     </td>
                                     <td class="align-middle pe-3">
-                                        <div class="text-end">
+                                        <div class="text-end text-nowrap">
                                             {% if connection.connectable %}
                                                 <div class="px-1 d-inline-block">
                                                     <div class="d-inline-block" data-tooltip="true" data-placement="top" title="{{ 'api.admin.oauth.dcr.revoke_tokens'|trans }}">
@@ -425,11 +425,12 @@ file that was distributed with this source code.
                                         </div>
                                     </td>
                                 </tr>
-                            {% else %}
-                                <tr>
-                                    <td colspan="7" class="text-center text-muted py-3">{{ 'api.admin.oauth.dcr.empty'|trans }}</td>
-                                </tr>
                             {% endfor %}
+                            {% if mcpTokens is empty and dcrConnections is empty %}
+                                <tr>
+                                    <td colspan="8" class="text-center text-muted py-3">{{ 'api.admin.oauth.mcp.empty'|trans }}</td>
+                                </tr>
+                            {% endif %}
                             </tbody>
                         </table>
                     </div>
@@ -448,31 +449,3 @@ file that was distributed with this source code.
         </div>
     </div>
 {% endblock %}
-
-{# MCP の 2 つの表で列をそろえる (#202) #}
-{% macro mcp_colgroup() %}
-    <colgroup>
-        <col style="width:22%">
-        <col style="width:15%">
-        <col style="width:9%">
-        <col style="width:16%">
-        <col style="width:15%">
-        <col style="width:13%">
-        <col style="width:10%">
-    </colgroup>
-    <thead>
-    <tr>
-        <th class="border-top-0 pt-2 pb-2 text-center">{{ 'api.admin.oauth.mcp.col.name'|trans }}</th>
-        <th class="border-top-0 pt-2 pb-2 text-center">{{ 'api.admin.oauth.mcp.col.scope'|trans }}</th>
-        <th class="border-top-0 pt-2 pb-2 text-center">{{ 'api.admin.oauth.mcp.col.status'|trans }}</th>
-        <th class="border-top-0 pt-2 pb-2 text-center">
-            <span data-tooltip="true" data-placement="top" title="{{ 'api.admin.oauth.mcp.col.expiry_tooltip'|trans }}">{{ 'api.admin.oauth.mcp.col.expiry'|trans }}<i class="fa fa-question-circle fa-lg ms-1"></i></span>
-        </th>
-        <th class="border-top-0 pt-2 pb-2 text-center">{{ 'api.admin.oauth.mcp.col.member'|trans }}</th>
-        <th class="border-top-0 pt-2 pb-2 text-center">
-            <span data-tooltip="true" data-placement="top" title="{{ 'api.admin.oauth.mcp.col.last_used_tooltip'|trans }}">{{ 'api.admin.oauth.mcp.col.last_used'|trans }}<i class="fa fa-question-circle fa-lg ms-1"></i></span>
-        </th>
-        <th class="border-top-0 pt-2 pb-2 text-center"></th>
-    </tr>
-    </thead>
-{% endmacro %}

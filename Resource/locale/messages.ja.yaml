@@ -79,27 +79,26 @@ api:
       agent_commerce.issued_title: エージェントコマース用クライアントを登録しました
       agent_commerce.issued_warning: 'クライアントシークレットは今この画面でのみ表示されます。 コピーして安全に保管してください（再表示はできません）。'
       mcp.heading: MCP
-      mcp.description: 'AI クライアントが MCP サーバからデータを読み取るための接続です。 接続の方法は 2 通りあります。'
+      mcp.col.source: 発行方法
+      mcp.source.manual: 手動発行
+      mcp.source.manual_tooltip: 管理画面で発行したトークン。 期限は延長されません。
+      mcp.source.oauth: OAuth
+      mcp.source.oauth_tooltip: AI クライアントが自動で登録し、 管理者が許可した接続。
+      mcp.empty: MCP の接続はありません。
       mcp.col.name: 名前
       mcp.col.scope: スコープ
       mcp.col.status: 状態
       mcp.col.expiry: 有効期限
-      mcp.col.expiry_tooltip: '手動発行はトークンの有効期限です。 OAuth はアクセストークンとリフレッシュトークンのうち遅いほうの有効期限で、 この日時までは AI クライアントが自動でトークンを更新して接続できます。'
+      mcp.col.expiry_tooltip: OAuth はリフレッシュトークンを含めた期限です。
       mcp.col.member: 発行・許可した管理者
       mcp.col.last_used: 最終利用
-      mcp.col.last_used_tooltip: 'トークンで最後に認証された日時です（最大 1 分遅れます）。'
+      mcp.col.last_used_tooltip: 最大 1 分遅れます。
       mcp.status.connectable: 接続可能
       mcp.member_deleted: （削除された管理者）
       mcp_token.status.expired: 期限切れ
       mcp_token.issued_at: 発行
-      mcp_token.empty: 発行したトークンはありません。
       dcr.authorized_at: 許可
-      dcr.management: OAuth（自動登録）
-      dcr.description: 'AI クライアント（claude.ai のカスタムコネクタなど）に MCP サーバの URL を登録すると、 クライアントが自動で登録され、 管理者が同意画面で許可すると接続できます。 接続できる期限内は、 管理者の操作なしに許可した範囲のデータを読み取れます。'
-      mcp_token.management_manual: 手動発行
-      mcp_token.description: '管理画面で発行したトークンを、 AI クライアントの設定に貼り付けて使います。 期限は発行時に決め、 延長されません。'
       dcr.list_limited: '許可されていないクライアントは新しく登録された %limit% 件まで表示しています。 このほかに %count% 件あります（許可済み・接続可能なものはすべて表示しています）。'
-      dcr.empty: 自動で登録されたクライアントはありません。
       dcr.registered_at: 登録
       dcr.status.disconnected: 未接続
       dcr.status.disconnected_tooltip: 有効なトークンがありません。 再び接続するには管理者の許可が必要です。

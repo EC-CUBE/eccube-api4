@@ -66,7 +66,7 @@ class DcrConnectionControllerTest extends AbstractAdminWebTestCase
         $crawler = $this->client->request('GET', $this->generateUrl('admin_api_oauth'));
         $this->assertTrue($this->client->getResponse()->isSuccessful());
 
-        $connectedRow = $crawler->filter('#dcr-connections #dcr-client-dcrweb-connected');
+        $connectedRow = $crawler->filter('#mcp-connections #dcr-client-dcrweb-connected');
         $this->assertCount(1, $connectedRow);
         $this->assertStringContainsString('接続可能', $connectedRow->text());
         $this->assertStringContainsString($member->getName(), $connectedRow->text(), '許可した管理者');
@@ -75,7 +75,7 @@ class DcrConnectionControllerTest extends AbstractAdminWebTestCase
         $this->assertStringContainsString('mcp:product:read', $connectedRow->text(), 'トークンのスコープ');
         $this->assertCount(1, $connectedRow->filter('.action-revoke'), '接続可能ならトークンを失効できる');
 
-        $idleRow = $crawler->filter('#dcr-connections #dcr-client-dcrweb-idle');
+        $idleRow = $crawler->filter('#mcp-connections #dcr-client-dcrweb-idle');
         $this->assertStringContainsString('未接続', $idleRow->text());
         $this->assertCount(0, $idleRow->filter('.action-revoke'));
 
@@ -84,10 +84,11 @@ class DcrConnectionControllerTest extends AbstractAdminWebTestCase
         $this->assertCount(1, $crawler->filter('#client-dcrweb-manual'));
     }
 
-    public function testIndexShowsManualMcpTokensWithSameColumns(): void
+    public function testIndexShowsManualTokensAndOAuthConnectionsInOneTable(): void
     {
-        // 手動発行のトークンも OAuth の接続と同じ列 (スコープ・状態・期限・管理者・最終利用) で表示する
+        // 手動発行のトークンと OAuth の接続を 1 つの表に並べ、 発行方法の列で見分ける
         $member = $this->createMember();
+        $this->registerDcrClient('mcpweb-oauth', 'DCR:Claude');
         $mcpTokenService = static::getContainer()->get(McpTokenService::class);
         $mcpTokenService->issue($member, 'mcpweb-active', ['mcp:order:read'], 30);
         $mcpTokenService->issue($member, 'mcpweb-expired', ['mcp:product:read'], 30);
@@ -103,19 +104,21 @@ class DcrConnectionControllerTest extends AbstractAdminWebTestCase
         $crawler = $this->client->request('GET', $this->generateUrl('admin_api_oauth'));
         $this->assertTrue($this->client->getResponse()->isSuccessful());
 
-        $this->assertSame(
-            $crawler->filter('#dcr-connections thead th')->each(static fn ($th): string => trim($th->text())),
-            $crawler->filter('#mcp-tokens thead th')->each(static fn ($th): string => trim($th->text())),
-            '2 つの表の列が同じ'
-        );
+        $rows = $crawler->filter('#mcp-connections tbody tr');
+        $rowIds = $rows->each(static fn ($tr): string => (string) $tr->attr('id'));
+        $oauthIndex = array_search('dcr-client-mcpweb-oauth', $rowIds, true);
+        $this->assertNotFalse($oauthIndex, 'OAuth の接続が同じ表にある');
+        $this->assertStringContainsString('OAuth', $rows->eq($oauthIndex)->filter('td')->eq(1)->text());
 
-        $active = $crawler->filter('#mcp-tokens tbody tr')->reduce(static fn ($tr): bool => str_contains($tr->text(), 'mcpweb-active'));
+        $active = $crawler->filter('#mcp-connections tbody tr')->reduce(static fn ($tr): bool => str_contains($tr->text(), 'mcpweb-active'));
         $this->assertCount(1, $active);
+        $this->assertStringContainsString('手動発行', $active->filter('td')->eq(1)->text(), '発行方法');
+        $this->assertLessThan($oauthIndex, array_search($active->attr('id'), $rowIds, true), '手動発行の行を先に並べる');
         $this->assertStringContainsString('mcp:order:read', $active->text());
         $this->assertStringContainsString('接続可能', $active->text());
         $this->assertStringContainsString($member->getName(), $active->text(), '発行した管理者を名前で出す');
 
-        $expired = $crawler->filter('#mcp-tokens tbody tr')->reduce(static fn ($tr): bool => str_contains($tr->text(), 'mcpweb-expired'));
+        $expired = $crawler->filter('#mcp-connections tbody tr')->reduce(static fn ($tr): bool => str_contains($tr->text(), 'mcpweb-expired'));
         $this->assertStringContainsString('期限切れ', $expired->text());
         $this->assertStringContainsString('2026-12-01 10:15', $expired->text(), '最終利用日時');
     }
@@ -240,7 +243,7 @@ class DcrConnectionControllerTest extends AbstractAdminWebTestCase
             ]),
             $crawler->filter('#dcr-hidden-count')->text(),
         );
-        $this->assertCount(1, $crawler->filter('#dcr-connections #dcr-client-dcrweb-limit-connected'));
+        $this->assertCount(1, $crawler->filter('#mcp-connections #dcr-client-dcrweb-limit-connected'));
     }
 
     public function testClearExpiredTokensKeepsUsableRefreshToken(): void
