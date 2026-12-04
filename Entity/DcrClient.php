@@ -18,10 +18,11 @@ use Eccube\Entity\AbstractEntity;
 use Plugin\Api44\Repository\DcrClientRepository;
 
 /**
- * 動的クライアント登録 (DCR) で作成した OAuth クライアントの作成時刻を追跡するメタデータ。
+ * 動的クライアント登録 (DCR) で作成した OAuth クライアントの追跡メタデータ。
  *
- * league の oauth2_client には作成時刻が無いため、 死蔵クライアント掃除の grace 判定
- * (登録直後の in-flight な client を消さない) に使う作成時刻をここで保持する。
+ * league の oauth2_client / oauth2_access_token には作成時刻・許可日時・利用日時が無い。
+ * 死蔵クライアント掃除の grace 判定 (登録直後の in-flight な client を消さない) に使う作成時刻と、
+ * 管理画面で接続の状態を確かめるための許可者・許可日時・最終利用日時をここで保持する。
  * 認証の正本は league の Client (oauth2_client)。 本エンティティはその識別子を参照するだけ。
  */
 #[ORM\Table(name: 'plg_api_dcr_client')]
@@ -48,6 +49,26 @@ class DcrClient extends AbstractEntity
     #[ORM\Column(name: 'create_date', type: 'datetimetz')]
     private \DateTime $createDate;
 
+    /**
+     * @var int|null 同意画面で許可した管理者 (dtb_member.id)。 未許可なら null
+     *
+     * 管理者を削除しても FK 違反にならないよう、 関連ではなく ID だけを持つ (McpToken::$memberId と同じ方針)。
+     */
+    #[ORM\Column(name: 'authorized_member_id', type: 'integer', nullable: true, options: ['unsigned' => true])]
+    private ?int $authorizedMemberId = null;
+
+    /**
+     * @var \DateTime|null 同意画面で最後に許可した日時。 未許可なら null
+     */
+    #[ORM\Column(name: 'authorized_date', type: 'datetimetz', nullable: true)]
+    private ?\DateTime $authorizedDate = null;
+
+    /**
+     * @var \DateTime|null アクセストークンで最後に認証された日時。 書き込みを間引くため最大 1 分遅れる
+     */
+    #[ORM\Column(name: 'last_used_date', type: 'datetimetz', nullable: true)]
+    private ?\DateTime $lastUsedDate = null;
+
     public function getId(): ?int
     {
         return $this->id;
@@ -71,5 +92,35 @@ class DcrClient extends AbstractEntity
     public function setCreateDate(\DateTime $createDate): void
     {
         $this->createDate = $createDate;
+    }
+
+    public function getAuthorizedMemberId(): ?int
+    {
+        return $this->authorizedMemberId;
+    }
+
+    public function setAuthorizedMemberId(?int $authorizedMemberId): void
+    {
+        $this->authorizedMemberId = $authorizedMemberId;
+    }
+
+    public function getAuthorizedDate(): ?\DateTime
+    {
+        return $this->authorizedDate;
+    }
+
+    public function setAuthorizedDate(?\DateTime $authorizedDate): void
+    {
+        $this->authorizedDate = $authorizedDate;
+    }
+
+    public function getLastUsedDate(): ?\DateTime
+    {
+        return $this->lastUsedDate;
+    }
+
+    public function setLastUsedDate(?\DateTime $lastUsedDate): void
+    {
+        $this->lastUsedDate = $lastUsedDate;
     }
 }
