@@ -22,6 +22,7 @@ use League\Bundle\OAuth2ServerBundle\Model\Client;
 use League\Bundle\OAuth2ServerBundle\Model\RefreshToken;
 use League\Bundle\OAuth2ServerBundle\ValueObject\Grant;
 use League\Bundle\OAuth2ServerBundle\ValueObject\Scope;
+use Plugin\Api44\Controller\Admin\OAuthController;
 use Plugin\Api44\Entity\DcrClient;
 use Plugin\Api44\Service\DcrClientCleaner;
 
@@ -150,6 +151,79 @@ class DcrConnectionControllerTest extends AbstractAdminWebTestCase
         $this->client->request('GET', $this->generateUrl('admin_api_oauth_dcr_cleanup'));
 
         $this->assertSame(405, $this->client->getResponse()->getStatusCode());
+    }
+
+    public function testRevokeTokensRejectsGet(): void
+    {
+        $id = $this->registerDcrClient('dcrweb-revoke-get', 'DCR:Claude');
+        $this->issueAccessToken($id, 'at-dcrweb-revoke-get', new \DateTimeImmutable('+1 hour'));
+
+        $this->client->request('GET', $this->generateUrl('admin_api_oauth_dcr_revoke_tokens', ['identifier' => $id]));
+
+        $this->assertSame(405, $this->client->getResponse()->getStatusCode());
+        $this->entityManager->clear();
+        $this->assertFalse($this->accessTokenManager->find('at-dcrweb-revoke-get')->isRevoked());
+    }
+
+    public function testRevokeTokensWithUnknownIdentifierShowsError(): void
+    {
+        $this->client->request('DELETE', $this->generateUrl('admin_api_oauth_dcr_revoke_tokens', ['identifier' => 'dcrweb-unknown']));
+
+        $this->assertTrue($this->client->getResponse()->isRedirect($this->generateUrl('admin_api_oauth')));
+        $crawler = $this->client->followRedirect();
+        $this->assertStringContainsString(
+            static::getContainer()->get('translator')->trans('admin.common.delete_error_already_deleted'),
+            $crawler->filter('div.alert-danger')->text(),
+        );
+    }
+
+    public function testIndexShowsHiddenCountWhenIdleClientsExceedLimit(): void
+    {
+        for ($i = 0; $i <= OAuthController::DCR_IDLE_LIMIT; ++$i) {
+            $this->registerDcrClient(sprintf('dcrweb-idle-%03d', $i), 'DCR:Claude');
+        }
+        // 接続可能なもの (有効なトークンを持つもの) は件数の上限に関係なく表示する。
+        // 未許可の 101 件より古くし、 上限を一覧全体にかける実装なら押し出されるようにする
+        $connected = $this->registerDcrClient('dcrweb-limit-connected', 'DCR:Claude', 1);
+        $this->issueAccessToken($connected, 'at-dcrweb-limit-connected', new \DateTimeImmutable('+1 hour'));
+        $this->entityManager->clear();
+        // DB に既存の未許可クライアントがあっても成り立つよう、 表示しなかった件数は DB から求める
+        $hiddenCount = $this->entityManager->getRepository(DcrClient::class)->countIdle(new \DateTimeImmutable()) - OAuthController::DCR_IDLE_LIMIT;
+
+        $crawler = $this->client->request('GET', $this->generateUrl('admin_api_oauth'));
+        $this->assertTrue($this->client->getResponse()->isSuccessful());
+
+        $this->assertCount(1, $crawler->filter('#dcr-hidden-count'), '表示しなかった件数を案内する');
+        $this->assertSame(
+            static::getContainer()->get('translator')->trans('api.admin.oauth.dcr.list_limited', [
+                '%limit%' => OAuthController::DCR_IDLE_LIMIT,
+                '%count%' => $hiddenCount,
+            ]),
+            $crawler->filter('#dcr-hidden-count')->text(),
+        );
+        $this->assertCount(1, $crawler->filter('#dcr-connections #dcr-client-dcrweb-limit-connected'));
+    }
+
+    public function testClearExpiredTokensKeepsUsableRefreshToken(): void
+    {
+        $id = $this->registerDcrClient('dcrweb-clear', 'DCR:Claude');
+        $refreshTokenManager = static::getContainer()->get(RefreshTokenManagerInterface::class);
+
+        // 使えるリフレッシュトークンが参照する、 期限切れのアクセストークン
+        $this->issueAccessToken($id, 'at-dcrweb-clear-kept', new \DateTimeImmutable('-1 hour'));
+        $refreshTokenManager->save(new RefreshToken('rt-dcrweb-clear-kept', new \DateTimeImmutable('+30 days'), $this->accessTokenManager->find('at-dcrweb-clear-kept')));
+        // 参照されていない期限切れのアクセストークン
+        $this->issueAccessToken($id, 'at-dcrweb-clear-removed', new \DateTimeImmutable('-1 hour'));
+
+        $this->client->request('DELETE', $this->generateUrl('admin_api_oauth_clear_expired_tokens'));
+
+        $this->assertTrue($this->client->getResponse()->isRedirect($this->generateUrl('admin_api_oauth')));
+        $this->entityManager->clear();
+        $this->assertNull($this->accessTokenManager->find('at-dcrweb-clear-removed'));
+        $this->assertNotNull($this->accessTokenManager->find('at-dcrweb-clear-kept'), 'client へたどるためのアクセストークンを残す');
+        $kept = $refreshTokenManager->find('rt-dcrweb-clear-kept');
+        $this->assertNotNull($kept);
+        $this->assertNotNull($kept->getAccessToken(), 'リフレッシュトークンから client へたどれる');
     }
 
     private function registerDcrClient(string $identifier, string $name, int $ageDays = 0): string
