@@ -1,0 +1,184 @@
+<?php
+
+/*
+ * This file is part of EC-CUBE
+ *
+ * Copyright(c) EC-CUBE CO.,LTD. All Rights Reserved.
+ *
+ * http://www.ec-cube.co.jp/
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
+namespace Plugin\Api44\Tests\Web\Admin;
+
+use Eccube\Tests\Web\Admin\AbstractAdminWebTestCase;
+use League\Bundle\OAuth2ServerBundle\Manager\AccessTokenManagerInterface;
+use League\Bundle\OAuth2ServerBundle\Manager\ClientManagerInterface;
+use League\Bundle\OAuth2ServerBundle\Manager\RefreshTokenManagerInterface;
+use League\Bundle\OAuth2ServerBundle\Model\AccessToken;
+use League\Bundle\OAuth2ServerBundle\Model\Client;
+use League\Bundle\OAuth2ServerBundle\Model\RefreshToken;
+use League\Bundle\OAuth2ServerBundle\ValueObject\Grant;
+use League\Bundle\OAuth2ServerBundle\ValueObject\Scope;
+use Plugin\Api44\Entity\DcrClient;
+use Plugin\Api44\Service\DcrClientCleaner;
+
+/**
+ * 管理画面で DCR クライアントの接続の状態を確かめ、 止め、 整理できることを担保する (#202)。
+ */
+class DcrConnectionControllerTest extends AbstractAdminWebTestCase
+{
+    private ?ClientManagerInterface $clientManager = null;
+    private ?AccessTokenManagerInterface $accessTokenManager = null;
+
+    public function setUp(): void
+    {
+        parent::setUp();
+        $this->clientManager = static::getContainer()->get(ClientManagerInterface::class);
+        $this->accessTokenManager = static::getContainer()->get(AccessTokenManagerInterface::class);
+    }
+
+    public function testIndexShowsDcrClientsSeparately(): void
+    {
+        $member = $this->createMember();
+        $connected = $this->registerDcrClient('dcrweb-connected', 'DCR:Claude');
+        $this->issueAccessToken($connected, 'at-dcrweb-connected', new \DateTimeImmutable('+1 hour'));
+        $this->entityManager->createQuery(
+            'UPDATE '.DcrClient::class.' d SET d.authorizedMemberId = :member, d.authorizedDate = :date, d.lastUsedDate = :used WHERE d.clientIdentifier = :id'
+        )
+            ->setParameter('member', $member->getId())
+            ->setParameter('date', new \DateTime('2026-12-01 09:00:00'))
+            ->setParameter('used', new \DateTime('2026-12-01 09:30:00'))
+            ->setParameter('id', $connected)
+            ->execute();
+        // DQL UPDATE は読み込み済みのエンティティに反映されないため、 画面が DB から読み直すようにする
+        $this->entityManager->clear();
+        $this->registerDcrClient('dcrweb-idle', 'DCR:Claude');
+
+        $manual = new Client('Manual client', 'dcrweb-manual', 'secret');
+        $this->clientManager->save($manual);
+
+        $crawler = $this->client->request('GET', $this->generateUrl('admin_api_oauth'));
+        $this->assertTrue($this->client->getResponse()->isSuccessful());
+
+        $connectedRow = $crawler->filter('#dcr-connections #dcr-client-dcrweb-connected');
+        $this->assertCount(1, $connectedRow);
+        $this->assertStringContainsString('接続可能', $connectedRow->text());
+        $this->assertStringContainsString($member->getName(), $connectedRow->text(), '許可した管理者');
+        $this->assertStringContainsString('2026-12-01 09:00', $connectedRow->text(), '許可した日時');
+        $this->assertStringContainsString('2026-12-01 09:30', $connectedRow->text(), '最終利用日時');
+        $this->assertCount(1, $connectedRow->filter('.action-revoke'), '接続可能ならトークンを失効できる');
+
+        $idleRow = $crawler->filter('#dcr-connections #dcr-client-dcrweb-idle');
+        $this->assertStringContainsString('未接続', $idleRow->text());
+        $this->assertCount(0, $idleRow->filter('.action-revoke'));
+
+        // DCR クライアントは一般の API クライアント一覧に重ねて出さない
+        $this->assertCount(0, $crawler->filter('#client-dcrweb-connected'));
+        $this->assertCount(1, $crawler->filter('#client-dcrweb-manual'));
+    }
+
+    public function testRevokeTokensKeepsClient(): void
+    {
+        $id = $this->registerDcrClient('dcrweb-revoke', 'DCR:Claude');
+        $this->issueAccessToken($id, 'at-dcrweb-revoke', new \DateTimeImmutable('+1 hour'));
+
+        $this->client->request('DELETE', $this->generateUrl('admin_api_oauth_dcr_revoke_tokens', ['identifier' => $id]));
+
+        $this->assertTrue($this->client->getResponse()->isRedirect($this->generateUrl('admin_api_oauth')));
+        $this->entityManager->clear();
+        $this->assertTrue($this->accessTokenManager->find('at-dcrweb-revoke')->isRevoked());
+        $this->assertNotNull($this->clientManager->find($id), 'client は残る');
+
+        $crawler = $this->client->followRedirect();
+        $this->assertStringContainsString('1 件失効しました', $crawler->filter('div.alert-success')->text());
+    }
+
+    public function testRevokeTokensRejectsNonDcrClient(): void
+    {
+        // 手動登録の API クライアントは本機能の対象外 (トークンを失効させない)
+        $client = new Client('Manual client', 'dcrweb-manual-revoke', 'secret');
+        $this->clientManager->save($client);
+        $this->issueAccessToken('dcrweb-manual-revoke', 'at-dcrweb-manual', new \DateTimeImmutable('+1 hour'));
+
+        $this->client->request('DELETE', $this->generateUrl('admin_api_oauth_dcr_revoke_tokens', ['identifier' => 'dcrweb-manual-revoke']));
+
+        $this->assertTrue($this->client->getResponse()->isRedirect($this->generateUrl('admin_api_oauth')));
+        $this->entityManager->clear();
+        $this->assertFalse($this->accessTokenManager->find('at-dcrweb-manual')->isRevoked());
+    }
+
+    public function testDeleteRemovesTrackingRecordAndTokens(): void
+    {
+        $id = $this->registerDcrClient('dcrweb-delete', 'DCR:Claude');
+        $this->issueAccessToken($id, 'at-dcrweb-delete', new \DateTimeImmutable('+1 hour'));
+        $refreshTokenManager = static::getContainer()->get(RefreshTokenManagerInterface::class);
+        $refreshTokenManager->save(new RefreshToken('rt-dcrweb-delete', new \DateTimeImmutable('+30 days'), $this->accessTokenManager->find('at-dcrweb-delete')));
+
+        $this->client->request('DELETE', $this->generateUrl('admin_api_oauth_delete', ['identifier' => $id]));
+
+        $this->assertTrue($this->client->getResponse()->isRedirect($this->generateUrl('admin_api_oauth')));
+        $this->entityManager->clear();
+        $this->assertNull($this->clientManager->find($id));
+        $this->assertNull(
+            $this->entityManager->getRepository(DcrClient::class)->findOneBy(['clientIdentifier' => $id]),
+            '追跡レコードも消す',
+        );
+        $this->assertNull($refreshTokenManager->find('rt-dcrweb-delete'), 'リフレッシュトークンの行を孤立させない');
+    }
+
+    public function testCleanupRemovesOnlyAbandonedClients(): void
+    {
+        $abandoned = $this->registerDcrClient('dcrweb-abandoned', 'DCR:Claude', DcrClientCleaner::DEFAULT_GRACE_DAYS + 1);
+        $recent = $this->registerDcrClient('dcrweb-recent', 'DCR:Claude');
+        $active = $this->registerDcrClient('dcrweb-active', 'DCR:Claude', DcrClientCleaner::DEFAULT_GRACE_DAYS + 1);
+        $this->issueAccessToken($active, 'at-dcrweb-active', new \DateTimeImmutable('+1 hour'));
+
+        $this->client->request('DELETE', $this->generateUrl('admin_api_oauth_dcr_cleanup'));
+
+        $this->assertTrue($this->client->getResponse()->isRedirect($this->generateUrl('admin_api_oauth')));
+        $this->entityManager->clear();
+        $this->assertNull($this->clientManager->find($abandoned));
+        $this->assertNotNull($this->clientManager->find($recent), '登録から日が浅いものは残す');
+        $this->assertNotNull($this->clientManager->find($active), '有効なトークンを持つものは残す');
+    }
+
+    public function testCleanupRejectsGet(): void
+    {
+        $this->client->request('GET', $this->generateUrl('admin_api_oauth_dcr_cleanup'));
+
+        $this->assertSame(405, $this->client->getResponse()->getStatusCode());
+    }
+
+    private function registerDcrClient(string $identifier, string $name, int $ageDays = 0): string
+    {
+        $client = new Client($name, $identifier, null);
+        $client->setActive(true);
+        $client->setGrants(new Grant('authorization_code'), new Grant('refresh_token'));
+        $client->setScopes(new Scope('mcp:product:read'));
+        $this->clientManager->save($client);
+
+        $record = new DcrClient();
+        $record->setClientIdentifier($identifier);
+        $record->setCreateDate(new \DateTime());
+        $this->entityManager->persist($record);
+        $this->entityManager->flush();
+
+        $this->entityManager->createQuery(
+            'UPDATE '.DcrClient::class.' d SET d.createDate = :date WHERE d.clientIdentifier = :id'
+        )
+            ->setParameter('date', (new \DateTime())->modify(sprintf('-%d days', $ageDays)))
+            ->setParameter('id', $identifier)
+            ->execute();
+
+        return $identifier;
+    }
+
+    private function issueAccessToken(string $clientIdentifier, string $identifier, \DateTimeImmutable $expiry): void
+    {
+        $token = new AccessToken($identifier, $expiry, $this->clientManager->find($clientIdentifier), 'admin', [new Scope('mcp:product:read')]);
+        $this->accessTokenManager->save($token);
+    }
+}

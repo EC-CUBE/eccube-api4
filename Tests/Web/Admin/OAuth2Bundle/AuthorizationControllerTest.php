@@ -13,6 +13,7 @@
 
 namespace Plugin\Api44\Tests\Web\Admin\OAuth2Bundle;
 
+use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Eccube\Common\Constant;
 use Eccube\Tests\Web\Admin\AbstractAdminWebTestCase;
 use League\Bundle\OAuth2ServerBundle\Manager\ClientManagerInterface;
@@ -21,6 +22,8 @@ use League\Bundle\OAuth2ServerBundle\ValueObject\Grant;
 use League\Bundle\OAuth2ServerBundle\ValueObject\RedirectUri;
 use League\Bundle\OAuth2ServerBundle\ValueObject\Scope;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Plugin\Api44\Entity\DcrClient;
+use Plugin\Api44\Repository\DcrClientRepository;
 use Symfony\Component\HttpFoundation\Response;
 
 class AuthorizationControllerTest extends AbstractAdminWebTestCase
@@ -114,6 +117,136 @@ class AuthorizationControllerTest extends AbstractAdminWebTestCase
         // RFC 9207: 認可応答に issuer が付与される (AuthorizationResponseIssListener)
         self::assertTrue(isset($callbackParams['iss']), '認可応答に iss が付与される');
         self::assertStringContainsString($this->client->getRequest()->getHttpHost(), $callbackParams['iss']);
+    }
+
+    public function testRoutingAdminOauth2Authorize許可するとDCRクライアントに許可者と日時を記録(): void
+    {
+        $member = $this->createMember();
+        $this->loginTo($member);
+
+        // DCR で登録された client として追跡レコードを作る (#202)
+        $record = new DcrClient();
+        $record->setClientIdentifier($this->testClient->getIdentifier());
+        $record->setCreateDate(new \DateTime());
+        $this->entityManager->persist($record);
+        $this->entityManager->flush();
+
+        $authorizeUrl = $this->generateUrl('oauth2_authorize', [
+            'client_id' => $this->testClient->getIdentifier(),
+            'redirect_uri' => (string) current($this->testClient->getRedirectUris()),
+            'response_type' => 'code',
+            'scope' => 'read',
+            'state' => 'xxx',
+        ]);
+        $this->client->request('GET', $authorizeUrl);
+        $this->entityManager->clear();
+        $this->assertNull(
+            $this->findDcrRecord()->getAuthorizedDate(),
+            '同意画面を開いただけでは記録しない',
+        );
+
+        $this->client->request('POST', $authorizeUrl, [
+            'oauth_authorization' => [
+                'client_id' => $this->testClient->getIdentifier(),
+                'client_secret' => $this->testClient->getSecret(),
+                'redirect_uri' => current($this->testClient->getRedirectUris()),
+                'response_type' => 'code',
+                'scope' => 'read',
+                'state' => 'xxx',
+                'approve' => '',
+                Constant::TOKEN_NAME => 'dummy',
+            ],
+        ]);
+        $this->assertTrue($this->client->getResponse()->isRedirection());
+
+        $this->entityManager->clear();
+        $record = $this->findDcrRecord();
+        $this->assertSame($member->getId(), $record->getAuthorizedMemberId());
+        $this->assertNotNull($record->getAuthorizedDate());
+    }
+
+    public function testRoutingAdminOauth2Authorize拒否するとDCRクライアントに記録しない(): void
+    {
+        $this->createDcrRecord();
+        $authorizeUrl = $this->createAuthorizeUrl();
+        $this->client->request('GET', $authorizeUrl);
+
+        // 「拒否」ボタンで送信する
+        $this->client->request('POST', $authorizeUrl, ['oauth_authorization' => $this->createAuthorizationForm(false)]);
+        $this->assertTrue($this->client->getResponse()->isRedirection());
+        $this->assertSame('access_denied', $this->parseCallbackParams($this->client->getResponse())['error'] ?? null);
+
+        $this->entityManager->clear();
+        $this->assertNull($this->findDcrRecord()->getAuthorizedDate());
+        $this->assertNull($this->findDcrRecord()->getAuthorizedMemberId());
+    }
+
+    public function testRoutingAdminOauth2Authorize記録に失敗しても許可は成立する(): void
+    {
+        // PostgreSQL では文の失敗でトランザクション全体が中断し、 続く認可コードの保存まで失敗する。
+        // 記録をセーブポイントで包んでいることを、 記録の UPDATE を実際に失敗させて確かめる。
+        // (MySQL は DDL が暗黙にコミットされ、 テストのトランザクションで巻き戻せないため PostgreSQL に限る)
+        $connection = $this->entityManager->getConnection();
+        if (!$connection->getDatabasePlatform() instanceof PostgreSQLPlatform) {
+            $this->markTestSkipped('PostgreSQL のみ');
+        }
+        $this->createDcrRecord();
+        $connection->executeStatement('ALTER TABLE plg_api_dcr_client RENAME COLUMN authorized_date TO authorized_date_renamed');
+
+        $authorizeUrl = $this->createAuthorizeUrl();
+        $this->client->request('GET', $authorizeUrl);
+        $this->client->request('POST', $authorizeUrl, ['oauth_authorization' => $this->createAuthorizationForm(true)]);
+
+        $response = $this->client->getResponse();
+        $this->assertTrue($response->isRedirection(), '記録の失敗で許可が 500 にならない');
+        $callbackParams = $this->parseCallbackParams($response);
+        $this->assertFalse(isset($callbackParams['error']));
+        $this->assertTrue(isset($callbackParams['code']), '認可コードが発行される');
+    }
+
+    private function createDcrRecord(): void
+    {
+        $record = new DcrClient();
+        $record->setClientIdentifier($this->testClient->getIdentifier());
+        $record->setCreateDate(new \DateTime());
+        $this->entityManager->persist($record);
+        $this->entityManager->flush();
+    }
+
+    private function createAuthorizeUrl(): string
+    {
+        return $this->generateUrl('oauth2_authorize', [
+            'client_id' => $this->testClient->getIdentifier(),
+            'redirect_uri' => (string) current($this->testClient->getRedirectUris()),
+            'response_type' => 'code',
+            'scope' => 'read',
+            'state' => 'xxx',
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function createAuthorizationForm(bool $approve): array
+    {
+        $form = [
+            'client_id' => $this->testClient->getIdentifier(),
+            'client_secret' => $this->testClient->getSecret(),
+            'redirect_uri' => current($this->testClient->getRedirectUris()),
+            'response_type' => 'code',
+            'scope' => 'read',
+            'state' => 'xxx',
+            Constant::TOKEN_NAME => 'dummy',
+        ];
+        $form[$approve ? 'approve' : 'deny'] = '';
+
+        return $form;
+    }
+
+    private function findDcrRecord(): DcrClient
+    {
+        return static::getContainer()->get(DcrClientRepository::class)
+            ->findOneBy(['clientIdentifier' => $this->testClient->getIdentifier()]);
     }
 
     public function testRoutingAdminOauth2Authorize権限移譲を許可しない(): void

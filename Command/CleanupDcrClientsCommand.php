@@ -35,8 +35,6 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 )]
 class CleanupDcrClientsCommand extends Command
 {
-    private const DEFAULT_GRACE_DAYS = 30;
-
     public function __construct(
         private readonly DcrClientCleaner $cleaner,
         private readonly LoggerInterface $logger,
@@ -47,7 +45,7 @@ class CleanupDcrClientsCommand extends Command
     protected function configure(): void
     {
         $this
-            ->addOption('days', null, InputOption::VALUE_REQUIRED, 'Grace period in days; clients registered within this window are never removed', (string) self::DEFAULT_GRACE_DAYS)
+            ->addOption('days', null, InputOption::VALUE_REQUIRED, 'Grace period in days; clients registered within this window are never removed', (string) DcrClientCleaner::DEFAULT_GRACE_DAYS)
             ->addOption('dry-run', null, InputOption::VALUE_NONE, 'List clients that would be removed without deleting them');
     }
 

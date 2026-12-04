@@ -50,7 +50,6 @@ api:
       api_registration__new: New API client
       mcp_token.registration__new: New MCP token
       mcp_token.registration: Issue MCP token
-      mcp_token.management: MCP tokens
       mcp_token.label: Label
       mcp_token.label_tooltip: A name describing the token usage (e.g. Claude Desktop home PC)
       mcp_token.scope: Scope
@@ -80,6 +79,37 @@ api:
       agent_commerce.secret_hidden_tooltip: 'The client secret is shown only on the screen right after registration (it cannot be shown again).'
       agent_commerce.issued_title: Agentic commerce client registered
       agent_commerce.issued_warning: 'The client secret is shown only once on this screen. Copy and store it securely (it cannot be shown again).'
+      mcp.heading: MCP
+      mcp.description: 'Connections that let AI clients read data through the MCP server. There are two ways to connect.'
+      dcr.management: AI client connections (OAuth, registered automatically)
+      dcr.description: 'When you add the MCP server URL to an AI client (such as a claude.ai custom connector), the client is registered automatically and can connect after an administrator allows it on the consent screen. Until the connectable limit, it can read the permitted data without any action by an administrator.'
+      mcp_token.management_manual: MCP tokens (issued manually)
+      mcp_token.description: 'Tokens issued on this screen and pasted into the settings of an AI client. The expiration is set when issued and is not extended.'
+      dcr.list_limited: 'Showing up to %limit% of the most recently registered clients that have not been allowed. %count% more are not shown (all allowed or connectable clients are shown).'
+      dcr.empty: No clients have been registered automatically.
+      dcr.name: Client name
+      dcr.registered_at: Registered
+      dcr.status: Status
+      dcr.status.connectable: Connectable
+      dcr.status.disconnected: Not connected
+      dcr.status.disconnected_tooltip: There are no valid tokens. An administrator must allow access again to reconnect.
+      dcr.connectable_until: Connectable until
+      dcr.connectable_until_tooltip: 'The later expiration of the access token and the refresh token. Until then, the AI client can refresh its tokens and connect automatically.'
+      dcr.access_token_expiry: Access token
+      dcr.authorized_by: Allowed by
+      dcr.authorized_member_deleted: (deleted administrator)
+      dcr.last_used: Last used
+      dcr.last_used_tooltip: 'The last time an access token was authenticated (may be up to 1 minute behind).'
+      dcr.revoke_tokens: Revoke tokens
+      dcr.revoke_tokens__confirm_title: Revoke tokens
+      dcr.revoke_tokens__confirm_message: 'Revokes the access tokens and refresh tokens of this client. The AI client is disconnected immediately and needs an administrator to allow access again. The client itself is not deleted.'
+      dcr.revoke_tokens__complete: 'Revoked %count% token(s).'
+      dcr.revoke_tokens__error: Failed to revoke the tokens.
+      dcr.cleanup: Clean up unused clients
+      dcr.cleanup__confirm_title: Clean up unused clients
+      dcr.cleanup__confirm_message: 'Deletes clients registered more than %days% days ago that have no valid tokens. Connected clients are not deleted.'
+      dcr.cleanup__complete: 'Deleted %count% client(s).'
+      dcr.cleanup__error: Failed to clean up the clients.
     webhook:
       management:  WebHook
       registration: WebHook Registration

@@ -78,6 +78,13 @@ services:
     Plugin\Api44\Service\DcrClientCleaner:
         autowire: true
 
+    # 期限切れのアクセストークン削除で、 まだ使えるリフレッシュトークンを孤立させない (#202)
+    Plugin\Api44\Service\RefreshTokenPreservingAccessTokenManager:
+        autowire: true
+        decorates: League\Bundle\OAuth2ServerBundle\Manager\AccessTokenManagerInterface
+        arguments:
+            $inner: '@.inner'
+
     # RFC 9207: 認可応答の Location に iss を付与する
     Plugin\Api44\EventListener\AuthorizationResponseIssListener:
         autowire: true
