@@ -325,6 +325,12 @@ file that was distributed with this source code.
                                             {{ 'api.admin.oauth.dcr.registered_at'|trans }}: {{ record.createDate|date('Y-m-d H:i') }}
                                             <span class="ms-1" data-tooltip="true" data-placement="top" title="{{ client.identifier }}">ID: {{ client.identifier|slice(0, 8) }}…</span>
                                         </div>
+                                        {# クライアント名は /register で誰でも決められるため、 本物のクライアントかを見分けられるようリダイレクト URI を出す #}
+                                        {% for redirectUri in client.redirectUris %}
+                                            <div class="small text-muted text-break">{{ 'api.admin.oauth.redirect_uri'|trans }}: {{ redirectUri }}</div>
+                                        {% else %}
+                                            <div class="small text-muted">{{ 'api.admin.oauth.redirect_uri'|trans }}: -</div>
+                                        {% endfor %}
                                     </td>
                                     <td class="align-middle text-center">
                                         <span class="badge bg-light text-dark border" data-tooltip="true" data-placement="top" title="{{ 'api.admin.oauth.mcp.source.oauth_tooltip'|trans }}">{{ 'api.admin.oauth.mcp.source.oauth'|trans }}</span>

@@ -21,6 +21,7 @@ use League\Bundle\OAuth2ServerBundle\Model\AccessToken;
 use League\Bundle\OAuth2ServerBundle\Model\Client;
 use League\Bundle\OAuth2ServerBundle\Model\RefreshToken;
 use League\Bundle\OAuth2ServerBundle\ValueObject\Grant;
+use League\Bundle\OAuth2ServerBundle\ValueObject\RedirectUri;
 use League\Bundle\OAuth2ServerBundle\ValueObject\Scope;
 use Plugin\Api44\Controller\Admin\OAuthController;
 use Plugin\Api44\Entity\DcrClient;
@@ -46,7 +47,7 @@ class DcrConnectionControllerTest extends AbstractAdminWebTestCase
     public function testIndexShowsDcrClientsSeparately(): void
     {
         $member = $this->createMember();
-        $connected = $this->registerDcrClient('dcrweb-connected', 'DCR:Claude');
+        $connected = $this->registerDcrClient('dcrweb-connected', 'DCR:Claude', redirectUris: ['https://claude.ai/api/mcp/auth_callback', 'https://example.com/callback?a=1&b=2']);
         $this->issueAccessToken($connected, 'at-dcrweb-connected', new \DateTimeImmutable('+1 hour'));
         $this->entityManager->createQuery(
             'UPDATE '.DcrClient::class.' d SET d.authorizedMemberId = :member, d.authorizedDate = :date, d.lastUsedDate = :used WHERE d.clientIdentifier = :id'
@@ -74,9 +75,14 @@ class DcrConnectionControllerTest extends AbstractAdminWebTestCase
         $this->assertStringContainsString('2026-12-01 09:30', $connectedRow->text(), '最終利用日時');
         $this->assertStringContainsString('mcp:product:read', $connectedRow->text(), 'トークンのスコープ');
         $this->assertCount(1, $connectedRow->filter('.action-revoke'), '接続可能ならトークンを失効できる');
+        // クライアント名は誰でも決められるため、 リダイレクト URI で本物かを見分けられるようにする
+        $this->assertStringContainsString('https://claude.ai/api/mcp/auth_callback', $connectedRow->text(), 'リダイレクト URI');
+        $this->assertStringContainsString('https://example.com/callback?a=1&b=2', $connectedRow->text(), '複数あればすべて出す');
+        $this->assertStringContainsString('https://example.com/callback?a=1&amp;b=2', $connectedRow->html(), 'エスケープして出す');
 
         $idleRow = $crawler->filter('#mcp-connections #dcr-client-dcrweb-idle');
         $this->assertStringContainsString('未接続', $idleRow->text());
+        $this->assertStringContainsString('リダイレクトURI: -', $idleRow->text(), 'リダイレクト URI が無いことを明示する');
         $this->assertCount(0, $idleRow->filter('.action-revoke'));
 
         // DCR クライアントは一般の API クライアント一覧に重ねて出さない
@@ -268,10 +274,14 @@ class DcrConnectionControllerTest extends AbstractAdminWebTestCase
         $this->assertNotNull($kept->getAccessToken(), 'リフレッシュトークンから client へたどれる');
     }
 
-    private function registerDcrClient(string $identifier, string $name, int $ageDays = 0): string
+    /**
+     * @param list<string> $redirectUris
+     */
+    private function registerDcrClient(string $identifier, string $name, int $ageDays = 0, array $redirectUris = []): string
     {
         $client = new Client($name, $identifier, null);
         $client->setActive(true);
+        $client->setRedirectUris(...array_map(static fn (string $uri): RedirectUri => new RedirectUri($uri), $redirectUris));
         $client->setGrants(new Grant('authorization_code'), new Grant('refresh_token'));
         $client->setScopes(new Scope('mcp:product:read'));
         $this->clientManager->save($client);
