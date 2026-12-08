@@ -325,9 +325,13 @@ file that was distributed with this source code.
                                             {{ 'api.admin.oauth.dcr.registered_at'|trans }}: {{ record.createDate|date('Y-m-d H:i') }}
                                             <span class="ms-1" data-tooltip="true" data-placement="top" title="{{ client.identifier }}">ID: {{ client.identifier|slice(0, 8) }}…</span>
                                         </div>
-                                        {# クライアント名は /register で誰でも決められるため、 本物のクライアントかを見分けられるようリダイレクト URI を出す #}
-                                        {% for redirectUri in client.redirectUris %}
-                                            <div class="small text-muted text-break">{{ 'api.admin.oauth.redirect_uri'|trans }}: {{ redirectUri }}</div>
+                                        {# クライアント名は /register で誰でも決められるため、 本物のクライアントかを見分けられるようリダイレクト URI を出す。
+                                           見分ける手掛かりはホストなので、 ホストは省略せず、 収まらない分はそれ以降だけを省略する (全文はマウスオーバーで見られる) #}
+                                        {% for redirectUri in connection.redirectUriParts %}
+                                            <div class="small d-flex redirect-uri" data-tooltip="true" data-placement="top" title="{{ 'api.admin.oauth.redirect_uri'|trans }}: {{ redirectUri.full }}">
+                                                <span class="fw-bold text-break flex-shrink-0 mw-100 redirect-uri-host">{{ redirectUri.host }}</span>
+                                                <span class="text-muted text-truncate redirect-uri-rest" style="min-width: 0;">{{ redirectUri.rest }}</span>
+                                            </div>
                                         {% else %}
                                             <div class="small text-muted">{{ 'api.admin.oauth.redirect_uri'|trans }}: -</div>
                                         {% endfor %}

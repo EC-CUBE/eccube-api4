@@ -76,9 +76,13 @@ class DcrConnectionControllerTest extends AbstractAdminWebTestCase
         $this->assertStringContainsString('mcp:product:read', $connectedRow->text(), 'トークンのスコープ');
         $this->assertCount(1, $connectedRow->filter('.action-revoke'), '接続可能ならトークンを失効できる');
         // クライアント名は誰でも決められるため、 リダイレクト URI で本物かを見分けられるようにする
-        $this->assertStringContainsString('https://claude.ai/api/mcp/auth_callback', $connectedRow->text(), 'リダイレクト URI');
-        $this->assertStringContainsString('https://example.com/callback?a=1&b=2', $connectedRow->text(), '複数あればすべて出す');
-        $this->assertStringContainsString('https://example.com/callback?a=1&amp;b=2', $connectedRow->html(), 'エスケープして出す');
+        $redirectUris = $connectedRow->filter('.redirect-uri');
+        $this->assertCount(2, $redirectUris, '複数あればすべて出す');
+        $this->assertSame('claude.ai', $redirectUris->eq(0)->filter('.redirect-uri-host')->text(), 'ホストは省略せずに出す');
+        $this->assertSame('/api/mcp/auth_callback', $redirectUris->eq(0)->filter('.redirect-uri-rest')->text());
+        $this->assertSame('リダイレクトURI: https://claude.ai/api/mcp/auth_callback', $redirectUris->eq(0)->attr('title'), 'マウスオーバーで全文を見られる');
+        $this->assertSame('/callback?a=1&b=2', $redirectUris->eq(1)->filter('.redirect-uri-rest')->text());
+        $this->assertStringContainsString('/callback?a=1&amp;b=2', $redirectUris->eq(1)->html(), 'エスケープして出す');
 
         $idleRow = $crawler->filter('#mcp-connections #dcr-client-dcrweb-idle');
         $this->assertStringContainsString('未接続', $idleRow->text());
