@@ -22,7 +22,7 @@ use Symfony\Contracts\Service\Attribute\Required;
 abstract class SingleResultQuery implements Query
 {
     /**
-     * @var string
+     * @var class-string
      */
     private string $entityClass;
 
