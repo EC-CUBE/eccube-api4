@@ -8,6 +8,7 @@
     "league/oauth2-server-bundle": "^1.1",
     "nyholm/psr7": "^1.2",
     "php-http/message-factory": "*",
+    "symfony/expression-language": "^7.4",
     "webonyx/graphql-php": "^15.0"
   },
   "extra": {

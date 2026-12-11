@@ -280,6 +280,7 @@ class AuthorizationControllerTest extends AbstractAdminWebTestCase
             'client_secret' => 'authztest-secret',
         ]);
         $this->assertSame(400, $this->client->getResponse()->getStatusCode(), '前回の未交換の認可コードは使えない');
+        $this->assertSame('invalid_grant', json_decode((string) $this->client->getResponse()->getContent(), true)['error'] ?? null);
 
         $this->client->request('POST', $this->generateUrl('oauth2_token'), [
             'grant_type' => 'refresh_token',
