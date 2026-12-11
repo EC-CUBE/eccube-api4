@@ -38,6 +38,11 @@ use Psr\Log\LoggerInterface;
  */
 class DcrClientCleaner
 {
+    /**
+     * 登録からこの日数を過ぎたものだけを掃除する既定値 (コマンドの --days と管理画面の整理で共通)。
+     */
+    public const DEFAULT_GRACE_DAYS = 30;
+
     public function __construct(
         private readonly DcrClientRepository $dcrClientRepository,
         private readonly ClientManagerInterface $clientManager,
@@ -76,6 +81,22 @@ class DcrClientCleaner
         }
 
         return new DcrCleanupResult($deletedIdentifiers, $keptActive, \count($candidates), $dryRun);
+    }
+
+    /**
+     * DCR クライアントを 1 件削除する (管理画面の削除操作から)。
+     *
+     * league の client だけを消すとリフレッシュトークンの行と追跡レコードが残るため、 掃除と同じ手順で消す。
+     */
+    public function delete(DcrClient $record): void
+    {
+        // refresh の DQL DELETE と client・追跡レコードの削除をまとめて戻せるよう、 1 つの (ネストした) トランザクションにする。
+        // 管理画面のリクエスト中に呼ばれ、 外側には本体の TransactionListener のトランザクションがあるため、
+        // 失敗時はセーブポイントまで戻す (flush 自体が失敗した場合は Doctrine の仕様で EntityManager は閉じる)
+        $this->entityManager->getConnection()->transactional(function () use ($record): void {
+            $this->deleteDeadClient($record);
+            $this->entityManager->flush();
+        });
     }
 
     private function deleteDeadClient(DcrClient $record): void
