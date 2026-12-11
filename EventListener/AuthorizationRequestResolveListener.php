@@ -210,13 +210,16 @@ final class AuthorizationRequestResolveListener implements EventSubscriberInterf
     {
         $clientIdentifier = $client->getIdentifier();
         try {
-            $updated = $this->entityManager->getConnection()->transactional(function () use ($client, $clientIdentifier, $member, $approvedScopes): int {
+            $recorded = $this->entityManager->getConnection()->transactional(function () use ($client, $clientIdentifier, $member, $approvedScopes): bool {
                 $updated = $this->dcrClientRepository->recordAuthorization($clientIdentifier, (int) $member->getId(), new \DateTime(), $approvedScopes);
-                if (1 === $updated) {
+                // MySQL は値の変わらない行を件数に数えない。 同じ秒に同じ内容で許可し直すと 0 件になるため、
+                // 0 件のときは追跡レコードの有無で判定する
+                $recorded = 1 === $updated || null !== $this->dcrClientRepository->findApprovedScopes($clientIdentifier);
+                if ($recorded) {
                     $this->dcrConnectionService->revokeTokens($client);
                 }
 
-                return $updated;
+                return $recorded;
             });
         } catch (\Throwable $e) {
             $this->logger->error('Failed to record OAuth authorization of DCR client', ['client_id' => $clientIdentifier, 'exception' => $e]);
@@ -224,7 +227,7 @@ final class AuthorizationRequestResolveListener implements EventSubscriberInterf
             return false;
         }
 
-        if (1 !== $updated) {
+        if (!$recorded) {
             $this->logger->error('DCR client has no tracking record; authorization denied', ['client_id' => $clientIdentifier]);
 
             return false;

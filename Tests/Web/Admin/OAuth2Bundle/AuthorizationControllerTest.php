@@ -15,6 +15,8 @@ namespace Plugin\Api44\Tests\Web\Admin\OAuth2Bundle;
 
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Eccube\Common\Constant;
+use Eccube\Repository\BaseInfoRepository;
+use Eccube\Service\Mcp\McpToolScopeMap;
 use Eccube\Tests\Web\Admin\AbstractAdminWebTestCase;
 use League\Bundle\OAuth2ServerBundle\Manager\AccessTokenManagerInterface;
 use League\Bundle\OAuth2ServerBundle\Manager\ClientManagerInterface;
@@ -207,6 +209,26 @@ class AuthorizationControllerTest extends AbstractAdminWebTestCase
         $this->assertFalse(isset($callbackParams['code']), '認可コードを発行しない');
     }
 
+    public function testRoutingAdminOauth2Authorize更新件数が0でも追跡レコードがあれば許可する(): void
+    {
+        // MySQL は値の変わらない行を更新件数に数えないため、 同じ秒に同じ内容で許可し直すと 0 件になる。
+        // 行を書き換えない BEFORE UPDATE トリガーで 0 件を再現し、 追跡レコードがあれば許可することを確かめる
+        // (トリガーの DDL をテストのトランザクションで巻き戻すため PostgreSQL に限る)
+        $connection = $this->entityManager->getConnection();
+        if (!$connection->getDatabasePlatform() instanceof PostgreSQLPlatform) {
+            $this->markTestSkipped('PostgreSQL のみ');
+        }
+        $this->createDcrRecord();
+        $connection->executeStatement('CREATE FUNCTION plg_api_test_skip_update() RETURNS trigger AS $$ BEGIN RETURN NULL; END $$ LANGUAGE plpgsql');
+        $connection->executeStatement('CREATE TRIGGER plg_api_test_skip_update BEFORE UPDATE ON plg_api_dcr_client FOR EACH ROW EXECUTE FUNCTION plg_api_test_skip_update()');
+
+        $authorizeUrl = $this->createAuthorizeUrl();
+        $this->client->request('GET', $authorizeUrl);
+        $this->client->request('POST', $authorizeUrl, ['oauth_authorization' => $this->createAuthorizationForm(true)]);
+
+        $this->assertArrayHasKey('code', $this->parseCallbackParams($this->client->getResponse()));
+    }
+
     public function testRoutingAdminOauth2AuthorizeDCRクライアントは許可するスコープを選べる(): void
     {
         $this->createDcrRecord();
@@ -247,7 +269,17 @@ class AuthorizationControllerTest extends AbstractAdminWebTestCase
         // 範囲を狭めて許可し直しても、 前回のトークンで広い範囲を読めないようにする
         $this->createDcrRecord();
         $first = $this->authorizeAndExchange('read write', ['read', 'write']);
+        $unexchangedCode = $this->authorize('read write', ['read', 'write']);
         $this->authorizeAndExchange('read write', ['read']);
+
+        $this->client->request('POST', $this->generateUrl('oauth2_token'), [
+            'grant_type' => 'authorization_code',
+            'code' => $unexchangedCode,
+            'redirect_uri' => (string) current($this->testClient->getRedirectUris()),
+            'client_id' => $this->testClient->getIdentifier(),
+            'client_secret' => 'authztest-secret',
+        ]);
+        $this->assertSame(400, $this->client->getResponse()->getStatusCode(), '前回の未交換の認可コードは使えない');
 
         $this->client->request('POST', $this->generateUrl('oauth2_token'), [
             'grant_type' => 'refresh_token',
@@ -259,6 +291,28 @@ class AuthorizationControllerTest extends AbstractAdminWebTestCase
         $this->entityManager->clear();
         $old = static::getContainer()->get(AccessTokenManagerInterface::class)->find($this->decodeJti($first['access_token']));
         $this->assertTrue($old->isRevoked(), '前回のアクセストークンは失効している');
+    }
+
+    public function testRoutingAdminOauth2Authorize一部のMCPスコープだけ許可してもMCPに接続できる(): void
+    {
+        // 本体の access_decision_manager は unanimous のため、 /admin/mcp の access_control に role を並べると
+        // すべての role を求めてしまう。 一部だけ許可したトークンでも MCP に入れることを、 実際の同意から確かめる
+        if (!class_exists(McpToolScopeMap::class)) {
+            $this->markTestSkipped('MCP サーバを持たない本体では /admin/mcp が無い');
+        }
+        static::getContainer()->get(BaseInfoRepository::class)->get()->setMcpEnabled(true);
+        $this->entityManager->flush();
+
+        $this->createDcrRecord();
+        $this->testClient->setScopes(new Scope('read'), new Scope('mcp:product:read'), new Scope('mcp:order:read'));
+        static::getContainer()->get(ClientManagerInterface::class)->save($this->testClient);
+
+        $withoutMcpScope = $this->authorizeAndExchange('read', ['read']);
+        $this->assertSame(403, $this->initializeMcp($withoutMcpScope['access_token']), 'MCP のスコープが 1 つも無ければ入れない');
+
+        $productOnly = $this->authorizeAndExchange('mcp:product:read mcp:order:read', ['mcp:product:read']);
+        $this->assertSame(['mcp:product:read'], $this->findAccessTokenScopes($productOnly['access_token']));
+        $this->assertSame(200, $this->initializeMcp($productOnly['access_token']), '許可した MCP のスコープが 1 つあれば入れる');
     }
 
     public function testRoutingAdminOauth2Authorizeクライアントが持たないスコープの要求は拒否する(): void
@@ -401,6 +455,20 @@ class AuthorizationControllerTest extends AbstractAdminWebTestCase
      */
     private function authorizeAndExchange(string $scope, array $approvedScopes): array
     {
+        return $this->requestToken([
+            'grant_type' => 'authorization_code',
+            'code' => $this->authorize($scope, $approvedScopes),
+            'redirect_uri' => (string) current($this->testClient->getRedirectUris()),
+        ]);
+    }
+
+    /**
+     * 同意画面で許可し、 認可コードを返す。
+     *
+     * @param list<string> $approvedScopes
+     */
+    private function authorize(string $scope, array $approvedScopes): string
+    {
         $authorizeUrl = $this->createAuthorizeUrl($scope);
         $this->client->request('GET', $authorizeUrl);
         $this->client->request('POST', $authorizeUrl, [
@@ -409,11 +477,34 @@ class AuthorizationControllerTest extends AbstractAdminWebTestCase
         $callbackParams = $this->parseCallbackParams($this->client->getResponse());
         $this->assertArrayHasKey('code', $callbackParams);
 
-        return $this->requestToken([
-            'grant_type' => 'authorization_code',
-            'code' => $callbackParams['code'],
-            'redirect_uri' => (string) current($this->testClient->getRedirectUris()),
-        ]);
+        return $callbackParams['code'];
+    }
+
+    /**
+     * 管理画面のセッションを使わず、 アクセストークンだけで MCP の initialize を送り、 ステータスコードを返す。
+     */
+    private function initializeMcp(string $accessToken): int
+    {
+        $cookieJar = $this->client->getCookieJar();
+        $cookies = $cookieJar->all();
+        $cookieJar->clear();
+        $this->client->request('POST', '/'.static::getContainer()->getParameter('eccube_admin_route').'/mcp', server: [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_ACCEPT' => 'application/json, text/event-stream',
+            'HTTP_AUTHORIZATION' => 'Bearer '.$accessToken,
+        ], content: (string) json_encode([
+            'jsonrpc' => '2.0', 'id' => 1, 'method' => 'initialize',
+            'params' => ['protocolVersion' => '2025-03-26', 'clientInfo' => ['name' => 'test', 'version' => '1'], 'capabilities' => []],
+        ]));
+        $statusCode = $this->client->getResponse()->getStatusCode();
+
+        // 同意画面のために管理画面のログインを戻す
+        $cookieJar->clear();
+        foreach ($cookies as $cookie) {
+            $cookieJar->set($cookie);
+        }
+
+        return $statusCode;
     }
 
     private function decodeJti(string $jwt): string
