@@ -15,9 +15,11 @@ namespace Plugin\Api44\Form\Type\Admin;
 
 use Eccube\Common\EccubeConfig;
 use Symfony\Component\Form\AbstractType;
+use Symfony\Component\Form\Extension\Core\Type\ChoiceType;
 use Symfony\Component\Form\Extension\Core\Type\HiddenType;
 use Symfony\Component\Form\Extension\Core\Type\SubmitType;
 use Symfony\Component\Form\FormBuilderInterface;
+use Symfony\Component\OptionsResolver\OptionsResolver;
 use Symfony\Component\Validator\Constraints as Assert;
 
 class OAuth2AuthorizationType extends AbstractType
@@ -71,9 +73,31 @@ class OAuth2AuthorizationType extends AbstractType
             ])
             ->add('approve', SubmitType::class)
             ->add('deny', SubmitType::class);
+
+        // 許可するスコープを管理者が選ぶ (#204)。 選べるのは client が要求したスコープだけで、 それ以外の値は
+        // ChoiceType が不正な選択として弾く。 未選択の扱いは「許可」と「拒否」で変わるため、 ここでは必須にせず
+        // 呼び出し側 (AuthorizationRequestResolveListener) で判定する
+        if ([] !== $options['selectable_scopes']) {
+            $builder->add('approved_scopes', ChoiceType::class, [
+                'choices' => array_combine($options['selectable_scopes'], $options['selectable_scopes']),
+                'multiple' => true,
+                'expanded' => true,
+                'required' => false,
+                'data' => $options['selectable_scopes'],
+            ]);
+        }
     }
 
-    public function getBlockPrefix()
+    public function configureOptions(OptionsResolver $resolver): void
+    {
+        $resolver->setDefaults([
+            // 空なら選択欄を出さない (要求されたスコープをそのまま許可する)
+            'selectable_scopes' => [],
+        ]);
+        $resolver->setAllowedTypes('selectable_scopes', 'string[]');
+    }
+
+    public function getBlockPrefix(): string
     {
         return 'oauth_authorization';
     }

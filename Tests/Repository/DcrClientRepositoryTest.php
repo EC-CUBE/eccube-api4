@@ -56,12 +56,15 @@ class DcrClientRepositoryTest extends EccubeTestCase
         $this->createRecord('dcrrepo-authz');
         $date = new \DateTime('2026-12-01 09:00:00');
 
-        $this->assertSame(1, $this->repository->recordAuthorization('dcrrepo-authz', 5, $date));
+        $this->assertSame([], $this->repository->findApprovedScopes('dcrrepo-authz'), '許可前は空');
+        $this->assertSame(1, $this->repository->recordAuthorization('dcrrepo-authz', 5, $date, ['mcp:product:read', 'mcp:order:read']));
 
         $record = $this->reload('dcrrepo-authz');
         $this->assertSame(5, $record->getAuthorizedMemberId());
         $this->assertEquals($date, $record->getAuthorizedDate());
-        $this->assertSame(0, $this->repository->recordAuthorization('not-a-dcr-client', 5, $date), 'DCR 以外は記録しない');
+        $this->assertSame(['mcp:product:read', 'mcp:order:read'], $this->repository->findApprovedScopes('dcrrepo-authz'));
+        $this->assertSame(0, $this->repository->recordAuthorization('not-a-dcr-client', 5, $date, ['mcp:product:read']), 'DCR 以外は記録しない');
+        $this->assertNull($this->repository->findApprovedScopes('not-a-dcr-client'), '追跡レコードが無ければ null');
     }
 
     public function testFindClientsWithoutRecord(): void

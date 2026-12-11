@@ -14,6 +14,7 @@
 namespace Plugin\Api44\Repository;
 
 use Doctrine\DBAL\Types\Types;
+use Doctrine\ORM\AbstractQuery;
 use Doctrine\ORM\Query\Expr\Join;
 use Doctrine\ORM\QueryBuilder;
 use Doctrine\Persistence\ManagerRegistry;
@@ -140,22 +141,43 @@ class DcrClientRepository extends AbstractRepository
     }
 
     /**
-     * 同意画面で許可した管理者と日時を記録する。
+     * 同意画面で許可した管理者・日時・スコープを記録する。
      *
      * 追跡レコードの無い client (DCR 以外・記録漏れ) では何もしない。
      *
+     * @param list<string> $approvedScopes
+     *
      * @return int 更新した件数 (0 または 1)
      */
-    public function recordAuthorization(string $clientIdentifier, int $memberId, \DateTime $authorizedDate): int
+    public function recordAuthorization(string $clientIdentifier, int $memberId, \DateTime $authorizedDate, array $approvedScopes): int
     {
         return $this->getEntityManager()->createQuery(
-            'UPDATE '.DcrClient::class.' d SET d.authorizedMemberId = :member, d.authorizedDate = :date'
+            'UPDATE '.DcrClient::class.' d SET d.authorizedMemberId = :member, d.authorizedDate = :date, d.approvedScopes = :scopes'
             .' WHERE d.clientIdentifier = :client'
         )
             ->setParameter('member', $memberId)
             ->setParameter('date', $authorizedDate, Types::DATETIMETZ_MUTABLE)
+            ->setParameter('scopes', $approvedScopes, Types::SIMPLE_ARRAY)
             ->setParameter('client', $clientIdentifier)
             ->execute();
+    }
+
+    /**
+     * 同意画面で許可したスコープを返す。 追跡レコードが無ければ null。
+     *
+     * 読み込み済みのエンティティは DQL UPDATE を反映しないため、 identity map を経由せず DB から読む。
+     *
+     * @return list<string>|null
+     */
+    public function findApprovedScopes(string $clientIdentifier): ?array
+    {
+        $row = $this->getEntityManager()->createQuery(
+            'SELECT d.approvedScopes AS scopes FROM '.DcrClient::class.' d WHERE d.clientIdentifier = :client'
+        )
+            ->setParameter('client', $clientIdentifier)
+            ->getOneOrNullResult(AbstractQuery::HYDRATE_ARRAY);
+
+        return null === $row ? null : array_values($row['scopes'] ?? []);
     }
 
     /**
