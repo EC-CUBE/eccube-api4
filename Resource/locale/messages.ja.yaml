@@ -50,7 +50,6 @@ api:
       api_registration__new: API 新規追加
       mcp_token.registration__new: MCP 新規追加
       mcp_token.registration: MCP トークン発行
-      mcp_token.management: MCP トークン
       mcp_token.label: ラベル
       mcp_token.label_tooltip: 'トークンの用途がわかる名前（例: Claude Desktop 自宅PC）'
       mcp_token.scope: スコープ
@@ -58,7 +57,6 @@ api:
       mcp_token.expire: 有効期限
       mcp_token.expire_tooltip: 期限を過ぎたトークンは利用できなくなります（最長180日）
       mcp_token.issue: 発行する
-      mcp_token.issued_by: 発行者
       mcp_token.issued_title: MCP トークンを発行しました
       mcp_token.issued_warning: このトークンは今この画面でのみ表示されます。 コピーして安全に保管してください（再表示はできません）。
       mcp_token.revoke: 失効する
@@ -80,6 +78,41 @@ api:
       agent_commerce.secret_hidden_tooltip: 'クライアントシークレットは登録完了画面でのみ表示されます（再表示不可）。'
       agent_commerce.issued_title: エージェントコマース用クライアントを登録しました
       agent_commerce.issued_warning: 'クライアントシークレットは今この画面でのみ表示されます。 コピーして安全に保管してください（再表示はできません）。'
+      mcp.heading: MCP
+      mcp.col.source: 発行方法
+      mcp.source.manual: 手動発行
+      mcp.source.manual_tooltip: 管理画面で発行したトークン。 期限は延長されません。
+      mcp.source.oauth: OAuth
+      mcp.source.oauth_tooltip: AI クライアントが自動で登録し、 管理者が許可した接続。
+      mcp.empty: MCP の接続はありません。
+      mcp.col.name: 名前
+      mcp.col.scope: スコープ
+      mcp.col.status: 状態
+      mcp.col.expiry: 有効期限
+      mcp.col.expiry_tooltip: OAuth はリフレッシュトークンを含めた期限です。
+      mcp.col.member: 発行・許可した管理者
+      mcp.col.last_used: 最終利用
+      mcp.col.last_used_tooltip: 最大 1 分遅れます。
+      mcp.status.connectable: 接続可能
+      mcp.member_deleted: （削除された管理者）
+      mcp_token.status.expired: 期限切れ
+      mcp_token.issued_at: 発行
+      dcr.authorized_at: 許可
+      dcr.list_limited: '許可されていないクライアントは新しく登録された %limit% 件まで表示しています。 このほかに %count% 件あります（許可済み・接続可能なものはすべて表示しています）。'
+      dcr.registered_at: 登録
+      dcr.status.disconnected: 未接続
+      dcr.status.disconnected_tooltip: 有効なトークンがありません。 再び接続するには管理者の許可が必要です。
+      dcr.access_token_expiry: アクセストークン
+      dcr.revoke_tokens: トークンを失効する
+      dcr.revoke_tokens__confirm_title: トークンを失効します
+      dcr.revoke_tokens__confirm_message: 'このクライアントのアクセストークンとリフレッシュトークンを失効します。 AI クライアントは即座に接続できなくなり、 再び接続するには管理者の許可が必要になります。 クライアントは削除されません。'
+      dcr.revoke_tokens__complete: 'トークンを %count% 件失効しました。'
+      dcr.revoke_tokens__error: トークンの失効に失敗しました。
+      dcr.cleanup: 使われていないクライアントを整理する
+      dcr.cleanup__confirm_title: 使われていないクライアントを整理します
+      dcr.cleanup__confirm_message: '登録から %days% 日を過ぎ、 有効なトークンを持たないクライアントを削除します。 接続中のクライアントは削除されません。'
+      dcr.cleanup__complete: 'クライアントを %count% 件削除しました。'
+      dcr.cleanup__error: クライアントの整理に失敗しました。
     webhook:
       management:  WebHook管理
       registration: WebHook登録

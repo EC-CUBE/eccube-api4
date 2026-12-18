@@ -72,6 +72,12 @@ class McpToken extends AbstractEntity
     #[ORM\Column(name: 'create_date', type: 'datetimetz')]
     private \DateTime $createDate;
 
+    /**
+     * @var \DateTime|null このトークンで最後に認証された日時 (OAuthClientUsageListener が記録する)
+     */
+    #[ORM\Column(name: 'last_used_date', type: 'datetimetz', nullable: true)]
+    private ?\DateTime $lastUsedDate = null;
+
     public function getId(): ?int
     {
         return $this->id;
@@ -141,5 +147,23 @@ class McpToken extends AbstractEntity
     public function setCreateDate(\DateTime $createDate): void
     {
         $this->createDate = $createDate;
+    }
+
+    public function getLastUsedDate(): ?\DateTime
+    {
+        return $this->lastUsedDate;
+    }
+
+    public function setLastUsedDate(?\DateTime $lastUsedDate): void
+    {
+        $this->lastUsedDate = $lastUsedDate;
+    }
+
+    /**
+     * 期限内か (失効したトークンは行ごと削除されるため、 期限だけで判定できる)。
+     */
+    public function isActive(\DateTimeInterface $now): bool
+    {
+        return $this->expireDate > $now;
     }
 }

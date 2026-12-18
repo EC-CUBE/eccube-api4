@@ -14,6 +14,7 @@
 namespace Plugin\Api44\Tests\Web;
 
 use Eccube\Tests\EccubeTestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Plugin\Api44\Service\McpTokenService;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -97,5 +98,40 @@ class OAuthDiscoveryTest extends EccubeTestCase
             content: (string) json_encode(['redirect_uris' => ['http://evil.com\\@localhost/cb']]),
         );
         $this->assertSame(Response::HTTP_BAD_REQUEST, $this->client->getResponse()->getStatusCode());
+    }
+
+    #[DataProvider('lookalikeHostProvider')]
+    public function testDcrRejectsNonAsciiHostRedirect(string $uri): void
+    {
+        // 管理画面の表示で本物の claude.ai と見分けられないホストは登録させない。
+        $this->client->request(
+            Request::METHOD_POST,
+            '/register',
+            server: ['CONTENT_TYPE' => 'application/json'],
+            content: (string) json_encode(['redirect_uris' => [$uri]]),
+        );
+        $this->assertSame(Response::HTTP_BAD_REQUEST, $this->client->getResponse()->getStatusCode());
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function lookalikeHostProvider(): array
+    {
+        return [
+            'キリル文字の а' => ["https://cl\u{0430}ude.ai/api/mcp/auth_callback"],
+            '% エンコードした а' => ['https://cl%D0%B0ude.ai/api/mcp/auth_callback'],
+        ];
+    }
+
+    public function testDcrAcceptsPunycodeHostRedirect(): void
+    {
+        $this->client->request(
+            Request::METHOD_POST,
+            '/register',
+            server: ['CONTENT_TYPE' => 'application/json'],
+            content: (string) json_encode(['redirect_uris' => ['https://xn--clude-5ve.ai/api/mcp/auth_callback']]),
+        );
+        $this->assertSame(Response::HTTP_CREATED, $this->client->getResponse()->getStatusCode());
     }
 }

@@ -13,12 +13,15 @@
 
 namespace Plugin\Api44\EventListener;
 
+use Doctrine\ORM\EntityManagerInterface;
 use Eccube\Entity\Master\Authority;
 use Eccube\Entity\Member;
 use League\Bundle\OAuth2ServerBundle\Event\AuthorizationRequestResolveEvent;
 use League\Bundle\OAuth2ServerBundle\OAuth2Events;
 use League\OAuth2\Server\Exception\OAuthServerException;
 use Plugin\Api44\Form\Type\Admin\OAuth2AuthorizationType;
+use Plugin\Api44\Repository\DcrClientRepository;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\Form\ClickableInterface;
 use Symfony\Component\Form\FormFactoryInterface;
@@ -41,6 +44,9 @@ final class AuthorizationRequestResolveListener implements EventSubscriberInterf
         Twig $twig,
         FormFactoryInterface $formFactory,
         RequestStack $requestStack,
+        private readonly DcrClientRepository $dcrClientRepository,
+        private readonly EntityManagerInterface $entityManager,
+        private readonly LoggerInterface $logger,
     ) {
         $this->twig = $twig;
         $this->formFactory = $formFactory;
@@ -98,6 +104,7 @@ final class AuthorizationRequestResolveListener implements EventSubscriberInterf
                     $approveButton = $form->get('approve');
                     if ($approveButton instanceof ClickableInterface && $approveButton->isClicked()) {
                         $event->resolveAuthorization(AuthorizationRequestResolveEvent::AUTHORIZATION_APPROVED);
+                        $this->recordAuthorization($event->getClient()->getIdentifier(), $user);
                     }
                 } else {
                     $event->resolveAuthorization(AuthorizationRequestResolveEvent::AUTHORIZATION_DENIED);
@@ -105,6 +112,27 @@ final class AuthorizationRequestResolveListener implements EventSubscriberInterf
             } else {
                 $event->setResponse(new Response($content));
             }
+        }
+    }
+
+    /**
+     * DCR クライアントを許可した管理者と日時を記録する (管理画面で接続の状態を確かめるため)。
+     *
+     * 記録は表示用のため、 失敗しても許可そのものは成立させる。 DCR 以外の client では何もしない。
+     *
+     * このリクエストは本体の TransactionListener が開いたトランザクションの中で動く。 PostgreSQL では文の失敗で
+     * トランザクション全体が中断し、 続く認可コードの保存まで失敗するため、 セーブポイント (ネストした
+     * トランザクション) で包み、 失敗時はセーブポイントまで戻す。 EntityManager::wrapInTransaction() は失敗時に
+     * EntityManager を閉じ、 認可コードを保存できなくなるため使わない。
+     */
+    private function recordAuthorization(string $clientIdentifier, Member $member): void
+    {
+        try {
+            $this->entityManager->getConnection()->transactional(
+                fn (): int => $this->dcrClientRepository->recordAuthorization($clientIdentifier, (int) $member->getId(), new \DateTime())
+            );
+        } catch (\Throwable $e) {
+            $this->logger->warning('Failed to record OAuth authorization of DCR client', ['client_id' => $clientIdentifier, 'exception' => $e]);
         }
     }
 }

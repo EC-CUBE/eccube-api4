@@ -14,8 +14,8 @@
 namespace Plugin\Api44\Controller\Admin;
 
 use Eccube\Controller\AbstractController;
+use Eccube\Repository\MemberRepository;
 use League\Bundle\OAuth2ServerBundle\Manager\AccessTokenManagerInterface;
-use League\Bundle\OAuth2ServerBundle\Manager\ClientFilter;
 use League\Bundle\OAuth2ServerBundle\Manager\ClientManagerInterface;
 use League\Bundle\OAuth2ServerBundle\Manager\RefreshTokenManagerInterface;
 use League\Bundle\OAuth2ServerBundle\Model\AuthorizationCode;
@@ -25,9 +25,13 @@ use League\Bundle\OAuth2ServerBundle\OAuth2Grants;
 use League\Bundle\OAuth2ServerBundle\ValueObject\Grant;
 use League\Bundle\OAuth2ServerBundle\ValueObject\RedirectUri;
 use League\Bundle\OAuth2ServerBundle\ValueObject\Scope;
+use Plugin\Api44\Entity\McpToken;
 use Plugin\Api44\Form\Type\Admin\AgentCommerceClientType;
 use Plugin\Api44\Form\Type\Admin\ClientType;
+use Plugin\Api44\Repository\DcrClientRepository;
 use Plugin\Api44\Repository\McpTokenRepository;
+use Plugin\Api44\Service\DcrClientCleaner;
+use Plugin\Api44\Service\DcrConnectionService;
 use Plugin\Api44\Service\McpTokenService;
 use Symfony\Component\Form\FormInterface;
 use Symfony\Component\HttpFoundation\RedirectResponse;
@@ -37,6 +41,12 @@ use Symfony\Component\Routing\Attribute\Route;
 
 class OAuthController extends AbstractController
 {
+    /**
+     * 一覧に表示する、 未許可で接続できない DCR クライアントの上限。 公開エンドポイントで量産され得るため絞る
+     * (許可済み・接続可能なものは件数にかかわらず表示する)。
+     */
+    public const DCR_IDLE_LIMIT = 100;
+
     /**
      * @var ClientManagerInterface
      */
@@ -62,6 +72,10 @@ class OAuthController extends AbstractController
         AccessTokenManagerInterface $accessTokenManager,
         RefreshTokenManagerInterface $refreshTokenManager,
         private readonly McpTokenRepository $mcpTokenRepository,
+        private readonly DcrClientRepository $dcrClientRepository,
+        private readonly DcrConnectionService $dcrConnectionService,
+        private readonly DcrClientCleaner $dcrClientCleaner,
+        private readonly MemberRepository $memberRepository,
     ) {
         $this->clientManager = $clientManager;
         $this->accessTokenManager = $accessTokenManager;
@@ -77,16 +91,30 @@ class OAuthController extends AbstractController
     #[Route(path: '/%eccube_admin_route%/api/oauth', name: 'admin_api_oauth', methods: ['GET'])]
     public function index(Request $request): Response
     {
-        $criteria = ClientFilter::create();
-        // MCP トークン用の内部クライアント (mcp_pat) は API クライアント一覧に出さない
-        $clients = array_values(array_filter(
-            $this->clientManager->list($criteria),
-            static fn (ClientInterface $client): bool => $client->getIdentifier() !== McpTokenService::CLIENT_IDENTIFIER,
-        ));
+        // MCP トークン用の内部クライアント (mcp_pat) は API クライアント一覧に出さない。
+        // DCR で登録されたクライアントは接続の状態と合わせて別の一覧に出す (#202)
+        $clients = $this->dcrClientRepository->findClientsWithoutRecord([McpTokenService::CLIENT_IDENTIFIER]);
+        $now = new \DateTimeImmutable();
+        $dcrConnections = $this->dcrConnectionService->findForDisplay($now, self::DCR_IDLE_LIMIT);
+        $mcpTokens = $this->mcpTokenRepository->findAllOrderByCreateDate();
+        // 発行した管理者を名前で出す。 削除された管理者は一覧に無く、 テンプレートで「削除された管理者」と出す
+        $mcpTokenMembers = [];
+        if ([] !== $mcpTokens) {
+            $memberIds = array_unique(array_map(static fn (McpToken $token): int => $token->getMemberId(), $mcpTokens));
+            foreach ($this->memberRepository->findBy(['id' => $memberIds]) as $member) {
+                $mcpTokenMembers[$member->getId()] = $member;
+            }
+        }
 
         return $this->render('@Api44/admin/OAuth/index.twig', [
             'clients' => $clients,
-            'mcpTokens' => $this->mcpTokenRepository->findAllOrderByCreateDate(),
+            'mcpTokens' => $mcpTokens,
+            'mcpTokenMembers' => $mcpTokenMembers,
+            'now' => $now,
+            'dcrConnections' => $dcrConnections->connections,
+            'dcrHiddenCount' => $dcrConnections->hiddenCount,
+            'dcrIdleLimit' => self::DCR_IDLE_LIMIT,
+            'dcrCleanupGraceDays' => DcrClientCleaner::DEFAULT_GRACE_DAYS,
             // エージェントコマース用クライアントのシークレットは一覧で再表示しない (#188)。
             // league は初回のトークン取得成功時に保存値を bcrypt へ差し替えるため、 一覧の値は
             // そのまま事業者へ渡せない。 平文は発行直後の画面でだけ提示する。
@@ -158,7 +186,13 @@ class OAuthController extends AbstractController
 
         try {
             $this->deleteAuthorizationCode($client);
-            $this->clientManager->remove($client);
+            $dcrRecord = $this->dcrClientRepository->findOneBy(['clientIdentifier' => $identifier]);
+            if (null !== $dcrRecord) {
+                // DCR クライアントはリフレッシュトークンと追跡レコードも残さないよう、 掃除と同じ手順で消す
+                $this->dcrClientCleaner->delete($dcrRecord);
+            } else {
+                $this->clientManager->remove($client);
+            }
 
             $this->addSuccess('admin.common.delete_complete', 'admin');
         } catch (\Exception $e) {
