@@ -296,8 +296,8 @@ class AuthorizationControllerTest extends AbstractAdminWebTestCase
 
     public function testRoutingAdminOauth2Authorize一部のMCPスコープだけ許可してもMCPに接続できる(): void
     {
-        // 本体の access_decision_manager は unanimous のため、 /admin/mcp の access_control に role を並べると
-        // すべての role を求めてしまう。 一部だけ許可したトークンでも MCP に入れることを、 実際の同意から確かめる
+        // 一部の MCP スコープだけ許可したトークンでも、 /admin/mcp の access_control を通って MCP に入れることを、
+        // 実際の同意から確かめる
         if (!class_exists(McpToolScopeMap::class)) {
             $this->markTestSkipped('MCP サーバを持たない本体では /admin/mcp が無い');
         }
