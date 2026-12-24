@@ -45,6 +45,8 @@ api:
       copied: コピーしました
       allow__confirm_message: 'アプリから%shop_name%へのアクセスを許可しますか？'
       allow__confirm_description: 'このアプリに以下を許可します:'
+      allow__select_description: 'このアプリに許可する範囲を選んでください:'
+      allow__scope_required: 許可する範囲を 1 つ以上選んでください。
       allow: 許可する
       deny: 許可しない
       api_registration__new: API 新規追加

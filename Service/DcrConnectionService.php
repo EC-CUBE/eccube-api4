@@ -102,13 +102,17 @@ class DcrConnectionService
      * アクセス・リフレッシュトークンを revoke し、 未使用の認可コードを削除する。 AI クライアントは
      * 以後のリクエストが 401 になり、 再び接続するには管理者の許可 (同意画面) が必要になる。
      *
+     * DQL の一括 UPDATE / DELETE だけで完結するため、 EntityManager::wrapInTransaction() (flush を伴い、 失敗時に
+     * EntityManager を閉じる) ではなく、 接続のトランザクションで包む。 同意画面のように外側のトランザクションの中で
+     * 呼ばれても、 セーブポイントになり、 失敗しても EntityManager は使い続けられる。
+     *
      * @return int 新たに失効させたアクセス・リフレッシュトークンの数
      */
     public function revokeTokens(ClientInterface $client): int
     {
         $identifier = $client->getIdentifier();
 
-        return $this->entityManager->wrapInTransaction(function () use ($identifier): int {
+        return $this->entityManager->getConnection()->transactional(function () use ($identifier): int {
             // refresh は client への直接の関連を持たないため、 access token 経由でたどる
             $refreshCount = (int) $this->entityManager->createQuery(
                 'UPDATE '.RefreshToken::class.' r SET r.revoked = true WHERE r.revoked = false AND IDENTITY(r.accessToken) IN'

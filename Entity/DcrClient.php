@@ -64,6 +64,14 @@ class DcrClient extends AbstractEntity
     private ?\DateTime $authorizedDate = null;
 
     /**
+     * @var list<string>|null 同意画面で許可したスコープ (#204)。 発行するトークンのスコープをこの範囲に絞る
+     *
+     * 空 (NULL) なら絞らない。 本機能より前に許可された client が該当する。
+     */
+    #[ORM\Column(name: 'approved_scopes', type: 'simple_array', nullable: true)]
+    private ?array $approvedScopes = null;
+
+    /**
      * @var \DateTime|null アクセストークンで最後に認証された日時。 書き込みを間引くため最大 1 分遅れる
      */
     #[ORM\Column(name: 'last_used_date', type: 'datetimetz', nullable: true)]
@@ -122,5 +130,21 @@ class DcrClient extends AbstractEntity
     public function setLastUsedDate(?\DateTime $lastUsedDate): void
     {
         $this->lastUsedDate = $lastUsedDate;
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function getApprovedScopes(): array
+    {
+        return $this->approvedScopes ?? [];
+    }
+
+    /**
+     * @param list<string> $approvedScopes
+     */
+    public function setApprovedScopes(array $approvedScopes): void
+    {
+        $this->approvedScopes = $approvedScopes;
     }
 }

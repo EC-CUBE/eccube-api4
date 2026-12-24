@@ -45,6 +45,8 @@ api:
       copied: Copied
       allow__confirm_message: 'Do you want to allow access this app to %shop_name%?'
       allow__confirm_description: 'Allow this app to:'
+      allow__select_description: 'Select what to allow this app to access:'
+      allow__scope_required: Select at least one item to allow.
       allow: Allow
       deny: Deny
       api_registration__new: New API client
