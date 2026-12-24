@@ -167,6 +167,10 @@ class ClientRegistrationController extends AbstractController
      * パーサ差異対策: `\`/`@`/`#` を含む URI は、 PHP parse_url とブラウザ (WHATWG URL) で
      * host 解釈がズレ得る (例: `http://evil.com\@localhost/cb` は PHP では host=localhost だが
      * ブラウザでは evil.com)。 これらは fail-closed で拒否する。
+     *
+     * ホストは ASCII の英数字・`.`・`-`・`_` (IPv6 は `[...]`) に限る。 キリル文字の「а」を混ぜた
+     * `clаude.ai` のような IDN や、 ブラウザが復号する `%` エンコードのホストは、 管理画面の表示で
+     * 本物と見分けられないため拒否する。 IDN を使う場合は punycode (`xn--...`) で登録する。
      */
     private function isAllowedRedirectUri(string $uri): bool
     {
@@ -184,6 +188,10 @@ class ClientRegistrationController extends AbstractController
 
         $scheme = strtolower($parts['scheme']);
         $host = strtolower($parts['host']);
+
+        if (1 !== preg_match('/\A(?:[a-z0-9._-]+|\[[0-9a-f:.]+\])\z/', $host)) {
+            return false;
+        }
 
         if ('https' === $scheme) {
             return true;
