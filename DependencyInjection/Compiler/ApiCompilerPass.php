@@ -24,6 +24,7 @@ use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
+use Symfony\Component\ExpressionLanguage\Expression;
 use Symfony\Component\HttpFoundation\RequestMatcher\PathRequestMatcher;
 
 class ApiCompilerPass implements CompilerPassInterface
@@ -95,10 +96,16 @@ class ApiCompilerPass implements CompilerPassInterface
             'ROLE_OAUTH2_MCP:PLUGIN:READ',
         ];
 
+        // 本体の access_decision_manager は unanimous で、 属性を並べるとそのすべての許可が要る。
+        // 「どれか 1 つ」 は 1 つの Expression 属性で表す。
+        $anyRole = new Definition(Expression::class, [
+            implode(' or ', array_map(static fn (string $role): string => sprintf("is_granted('%s')", $role), $roles)),
+        ]);
+
         $accessMap = $container->getDefinition('security.access_map');
         $calls = $accessMap->getMethodCalls();
         // AccessMap は先頭一致。 core の ^/<admin> → ROLE_ADMIN より前に置くため先頭へ unshift する。
-        array_unshift($calls, ['add', [$matcher, $roles, null]]);
+        array_unshift($calls, ['add', [$matcher, [$anyRole], null]]);
         $accessMap->setMethodCalls($calls);
     }
 
